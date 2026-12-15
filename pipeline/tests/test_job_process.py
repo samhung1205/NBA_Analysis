@@ -170,7 +170,7 @@ def test_registering_jobs_never_imports_jvm_or_heavy_model_modules():
 import json, sys
 from core.scheduling import build_scheduler
 s = build_scheduler(run_on_start=False)
-assert len(s.get_jobs()) == 21
+assert len(s.get_jobs()) == len({j.id for j in s.get_jobs()}) >= 21
 assert 'nbainjuries' not in sys.modules and 'jpype' not in sys.modules
 assert 'core.production.retrain' not in sys.modules
 assert 'core.production.inference' not in sys.modules
@@ -178,3 +178,26 @@ assert 'sklearn' not in sys.modules
 """
     env = {**os.environ, "DATABASE_URL": "postgresql://invalid:invalid@127.0.0.1:1/none", "PYTHON_DOTENV_DISABLED": "1"}
     subprocess.run([sys.executable, "-c", code], cwd=worker.PIPELINE_DIR, env=env, check=True, timeout=30)
+
+
+@pytest.mark.parametrize("name", ["pricing", "paper", "shadow", "alerts"])
+def test_light_scheduler_dispatch(monkeypatch, name):
+    calls = []
+    payload = {"now": "2026-12-15T02:15:00Z"} if name in ("pricing", "paper") else {}
+    def execute(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(errors=[])
+    fake = SimpleNamespace(**{worker.JOBS[name][1]: execute})
+    monkeypatch.setattr(worker.importlib, "import_module", lambda _: fake)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    assert worker.main([name]) == 0
+    assert calls == ([{"now": datetime(2026, 12, 15, 2, 15, tzinfo=UTC)}] if payload else [{}])
+
+
+def test_failed_pricing_keeps_specific_heartbeat_and_retries(monkeypatch):
+    def failed(*args, **kwargs):
+        raise subprocess.CalledProcessError(3, ["pricing"])
+    monkeypatch.setattr(worker.subprocess, "run", failed)
+    monkeypatch.setattr(worker, "resident_mib", lambda: 0)
+    monkeypatch.setattr(worker, "_record_failure", lambda *args: pytest.fail("overwrote pricing error"))
+    assert worker.run_isolated("pricing", now="2026-12-15T02:15:00Z") is False

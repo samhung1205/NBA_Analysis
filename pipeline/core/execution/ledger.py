@@ -329,6 +329,14 @@ def paper_strategy_scheduled() -> None:
         with db.cursor() as cur:
             db.heartbeat(cur, status="ok", records_updated=0, **HEARTBEAT)
         return
+    from .. import job_process
+    if job_process.scheduler_parent:
+        return job_process.run_isolated("paper", now=now.isoformat())
+    _run_paper(now)
+
+
+def _run_paper(now):
+    from .. import db
     status, err, n = "ok", None, 0
     try:
         rep = paper_decision_job(now)

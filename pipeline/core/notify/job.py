@@ -382,4 +382,8 @@ def notify_daily_summary_scheduled() -> None:
 
 
 def notify_system_alerts_scheduled() -> None:
+    from .. import job_process
+    from ..config import settings
+    if job_process.scheduler_parent and client_from_settings(settings) is not None:
+        return job_process.run_isolated("alerts")
     _scheduled(system_alert_job)

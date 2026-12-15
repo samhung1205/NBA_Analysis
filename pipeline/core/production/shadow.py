@@ -271,6 +271,17 @@ def summary(cur, now):
 def scheduled():
     if os.getenv("MODEL_SHADOW_ENABLED", "").lower() not in ("1", "true"):
         return {"status": "DISABLED"}
+    from .. import db, job_process
+    if job_process.scheduler_parent:
+        # Only the capture window can load model weights. Include a margin for
+        # the time spent observing corrections. Recheck the exact window inside.
+        with db.cursor() as cur:
+            cur.execute("""SELECT EXISTS (SELECT FROM games WHERE status='scheduled'
+                AND date_utc BETWEEN now()+interval '60 minutes' AND now()+interval '77 minutes'
+                AND season_stage IN ('regular','playin','playoffs')) AS due""")
+            due = cur.fetchone()["due"]
+        if due:
+            return job_process.run_isolated("shadow")
     result = collect(activate=True)
     if result["status"] == "COLLECTING":
         from ..db import cursor, heartbeat

@@ -39,6 +39,8 @@ def main() -> None:
             print(f"{job_id:24s} {t.isoformat() if t else 'PAUSED/NEVER'}")
         return
 
+    from core import job_process
+    job_process.scheduler_parent = True
     sched = build_scheduler(blocking=True, run_on_start=not args.no_startup_run)
     for job in sched.get_jobs():
         log.info("已登錄 job：%s — %s", job.id, job.name)

@@ -304,8 +304,12 @@ def pricing_and_sizing_scheduled() -> None:
             db.heartbeat(cur, status="ok", records_updated=0, **HEARTBEAT)
         return
     if gate.run_pricing:
-        rep = pricing_job(now)
-        _LAST_PRICED_KEY = gate.key if not rep.errors else None      # 失敗（例如 artifact 載入）→ 下一輪重試
+        from .. import job_process
+        if job_process.scheduler_parent:
+            succeeded = job_process.run_isolated("pricing", now=now.isoformat()) is not False
+        else:
+            succeeded = not pricing_job(now).errors
+        _LAST_PRICED_KEY = gate.key if succeeded else None
     else:
         activity.log_skip("pricing", gate.reason)
         with db.cursor() as cur:

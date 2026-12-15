@@ -22,6 +22,17 @@ from .production.predict import HEARTBEAT as PREDICTION_HEARTBEAT
 log = logging.getLogger(__name__)
 PIPELINE_DIR = Path(__file__).resolve().parents[1]
 JOBS = {
+    "pricing": ("core.pricing.job", "pricing_job", 240,
+                dict(source_key="market_pricing", display_name="盤口定價（D.2 去水 / edge / EV）",
+                     category="model", expected_interval_min=5)),
+    "paper": ("core.execution.ledger", "_run_paper", 240,
+              dict(source_key="paper_strategy", display_name="Paper strategy ledger（D.4 execution-v1）",
+                   category="model", expected_interval_min=5)),
+    "shadow": ("core.production.shadow", "scheduled", 55,
+               dict(source_key="model_shadow", display_name="獨立影子校正實驗", category="model",
+                    expected_interval_min=1)),
+    "alerts": ("core.notify.job", "notify_system_alerts_scheduled", 300,
+               dict(source_key="notify_telegram", display_name="Telegram 推播（E.1 notify-v1）", category="notify")),
     "injuries": ("core.jobs.daily", "fetch_injuries_job", 600,
                  {"source_key": "nbainjuries", "display_name": "NBA 官方傷病報告", "category": "injury"}),
     "retrain": ("core.production.retrain", "retrain_job", 3600,
@@ -52,13 +63,17 @@ def _record_failure(job: str, reason: str, kwargs: dict) -> None:
     from .db import cursor, heartbeat
 
     meta = dict(JOBS[job][3])
-    if job != "predict":
+    if job in ("injuries", "retrain"):
         meta["expected_interval_min"] = kwargs.get("expected_interval_min", 30) if job == "injuries" else 7 * 24 * 60
     with cursor() as cur:
         heartbeat(cur, status="error", error=reason, **meta)
 
 
-def run_isolated(job: str, **kwargs) -> None:
+# True only in the long-lived scheduler, never inherited by a fresh interpreter.
+scheduler_parent = False
+
+
+def run_isolated(job: str, **kwargs) -> bool | None:
     spec = JOBS[job]  # reject unknown jobs before launching a process
     started, before = time.monotonic(), resident_mib()
     log.info("[memory-worker] %s starting parent_rss_mib=%s", job, before)
@@ -67,6 +82,8 @@ def run_isolated(job: str, **kwargs) -> None:
         subprocess.run(_command(job), input=json.dumps(kwargs), text=True, check=True,
                        cwd=PIPELINE_DIR, timeout=spec[2])
     except (OSError, subprocess.SubprocessError) as exc:
+        if job == "pricing" and isinstance(exc, subprocess.CalledProcessError) and exc.returncode == 3:
+            return False
         reason = "worker_timeout" if isinstance(exc, subprocess.TimeoutExpired) else "worker_failed"
         # The prediction job already records model failures with their cause.
         # Report worker infrastructure failures separately.
@@ -136,6 +153,14 @@ def main(argv=None) -> int:
             payload["now"] = parse_utc(payload["now"])
             if payload["expected_interval_min"] not in (15, 30, 60, 120):
                 raise ValueError("invalid injury interval")
+        elif args.job in ("pricing", "paper"):
+            from .timeutil import parse_utc
+
+            if set(payload) != {"now"} or not isinstance(payload["now"], str):
+                raise ValueError("timestamp required")
+            payload["now"] = parse_utc(payload["now"])
+            if payload["now"] is None:
+                raise ValueError("invalid timestamp")
         elif args.job == "predict":
             from .production.predict import KINDS
             from .timeutil import parse_utc
@@ -148,7 +173,9 @@ def main(argv=None) -> int:
         elif payload != {}:
             raise ValueError("retrain worker takes no arguments")
         module, function, _, _ = JOBS[args.job]
-        getattr(importlib.import_module(module), function)(**payload)
+        result = getattr(importlib.import_module(module), function)(**payload)
+        if args.job == "pricing" and result.errors:
+            return 3  # heartbeat contains details; caller must retry next cycle
         return 0
     except Exception as exc:
         log.error("[memory-worker] %s failed (%s)", args.job, type(exc).__name__)
