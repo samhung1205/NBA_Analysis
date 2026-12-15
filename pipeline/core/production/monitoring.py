@@ -197,6 +197,7 @@ def evaluate_snapshot(snapshot):
 
 def fetch_snapshot(days=14):
     """直接連線並驗證 READ ONLY；不使用 pooler 可能忽略的 startup options。"""
+    from ..read_cache import report_rows
     import psycopg
     from psycopg.rows import dict_row
     from ..config import settings
@@ -220,12 +221,11 @@ def fetch_snapshot(days=14):
                 home_pts,away_pts,home_h1,away_h1 FROM games
                 WHERE date_utc >= %s AND date_utc <= %s ORDER BY date_utc,id""", (start, end))
             out["games"] = cur.fetchall()
-            cur.execute("""SELECT p.id,p.game_id,p.model_version,p.created_at,p.home_win_prob,
+            out["predictions"] = report_rows(cur, "monitor-predictions", """SELECT p.id,p.game_id,p.model_version,p.created_at,p.home_win_prob,
                 p.pred_margin,p.pred_total,p.pred_home_h1,p.pred_away_h1,p.features_json
                 FROM predictions p JOIN games g ON g.id=p.game_id
-                WHERE g.date_utc >= %s AND g.date_utc <= %s AND p.model_version=%s
-                ORDER BY p.created_at,p.id""", (start, end, spec.MODEL_VERSION))
-            out["predictions"] = cur.fetchall()
+                WHERE g.date_utc >= %s AND g.date_utc <= %s AND p.model_version=%s""",
+                (start, end, spec.MODEL_VERSION), order_by="p.created_at,p.id")
             cur.execute("""SELECT source,count(*) n,count(DISTINCT o.game_id) games,
                 min(fetched_at) first_fetched_at,max(fetched_at) last_fetched_at
                 FROM odds_snapshots o JOIN games g ON g.id=o.game_id

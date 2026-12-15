@@ -1,6 +1,7 @@
 """Content-verified cache vs direct as-of loader, in the random-schema fixture."""
 from datetime import datetime, timedelta
 import json
+import pytest
 
 from core import metrics
 from core.production import inputs
@@ -162,3 +163,18 @@ def test_recent_injuries_only_reload_changed_day_and_respect_cutoff(db, seeded, 
     assert _read(db, directory=tmp_path) == expected
     assert _read(db, directory=tmp_path) == expected
     assert starts == [datetime(2026, 1, 15, tzinfo=UTC)]
+
+
+def test_full_training_injuries_keep_remote_past_and_exact_cutoff(db, seeded, tmp_path, monkeypatch):
+    from core.jobs.daily import ingest_injury_rows
+    from core.production import injury_cache
+    row = dict(game_date="01/15/2026", matchup="BOS@NYK", team="Boston Celtics",
+               player_name="Brown, Jaylen", status="Out", reason="Synthetic fixture")
+    with db.cursor() as cur:
+        for t in (NOW - timedelta(days=350), NOW - timedelta(minutes=1), NOW):
+            ingest_injury_rows(cur, [row], t)
+        reference = inputs.load_history(cur, NOW, full_injuries=True)
+        assert len(reference.injury_index.snapshots) == 2
+        assert inputs.load_history(cur, NOW, full_injuries=True, cache_dir=tmp_path) == reference
+        monkeypatch.setattr(injury_cache, "load_index", lambda *a, **k: pytest.fail("repeat download"))
+        assert inputs.load_history(cur, NOW, full_injuries=True, cache_dir=tmp_path) == reference

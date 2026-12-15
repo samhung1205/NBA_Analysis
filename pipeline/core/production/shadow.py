@@ -8,6 +8,7 @@ import math
 import os
 from uuid import uuid4
 
+from ..read_cache import read_unchanged, report_rows
 from ..timeutil import ET, TPE, ensure_utc, parse_utc
 from .monitoring import TARGETS, _day_bootstrap_ci, _finite, score_rows, select_predictions
 
@@ -108,13 +109,13 @@ def _experiment(cur, activate=False):
 
 
 def _pairs(cur, as_of):
-    cur.execute("""SELECT p.*, r.id AS result_id,r.observed_at,r.payload AS result_payload
+    rows = report_rows(cur, "shadow-pairs", """SELECT p.id,p.scheduled_tipoff,p.payload, r.id AS result_id,r.observed_at,r.payload AS result_payload
         FROM model_shadow_predictions p JOIN LATERAL (
           SELECT * FROM model_shadow_results WHERE shadow_prediction_id=p.id AND observed_at < %s
           ORDER BY observed_at DESC,id DESC LIMIT 1) r ON true
-        WHERE p.experiment_version=%s ORDER BY p.scheduled_tipoff,p.id""", (as_of, VERSION))
+        WHERE p.experiment_version=%s""", (as_of, VERSION), order_by="p.scheduled_tipoff,p.id")
     out = []
-    for row in cur.fetchall():
+    for row in rows:
         payload = json.loads(row["payload"])
         result = json.loads(row["result_payload"])
         if result.get("status") == "final":
@@ -125,7 +126,7 @@ def _pairs(cur, as_of):
 
 def _observe_results(cur):
     now = _clock(cur)
-    cur.execute("""SELECT p.id,p.scheduled_tipoff,g.id AS game_id,g.date_utc,g.status,g.home_pts,g.away_pts,
+    rows = read_unchanged(cur, ("shadow-results", VERSION), """SELECT p.id,p.scheduled_tipoff,g.id AS game_id,g.date_utc,g.status,g.home_pts,g.away_pts,
         g.home_h1,g.away_h1,previous.payload AS previous_payload
         FROM model_shadow_predictions p JOIN games g ON g.id=p.game_id
         LEFT JOIN LATERAL (SELECT payload FROM model_shadow_results WHERE shadow_prediction_id=p.id
@@ -133,7 +134,7 @@ def _observe_results(cur):
         WHERE p.experiment_version=%s AND (g.status='final' OR g.date_utc<>p.scheduled_tipoff
           OR previous.payload IS NOT NULL)""", (VERSION,))
     n = 0
-    for row in cur.fetchall():
+    for row in rows:
         if row["status"] == "final" and row["date_utc"] >= now:
             continue
         result = {k: row[k] for k in ("game_id", "date_utc", "status", "home_pts", "away_pts", "home_h1", "away_h1")}
@@ -155,8 +156,10 @@ def _state(cur, experiment):
     if local < monday:
         monday -= timedelta(days=7)
     period = monday.isoformat() if local >= monday and monday > experiment["activated_at"].astimezone(TPE) else "initial"
-    cur.execute("SELECT * FROM model_shadow_states WHERE experiment_version=%s AND period_key=%s", (VERSION, period))
-    state = cur.fetchone()
+    states = read_unchanged(cur, ("shadow-state", VERSION),
+                            "SELECT * FROM model_shadow_states WHERE experiment_version=%s AND period_key=%s",
+                            (VERSION, period))
+    state = states[0] if states else None
     if state is None:
         fitted = fit_state(_pairs(cur, now), now)
         cur.execute("INSERT INTO model_shadow_states VALUES (%s,%s,%s,clock_timestamp(),%s) RETURNING *",
@@ -167,8 +170,6 @@ def _state(cur, experiment):
 
 def collect(activate=False, root=None):
     from ..db import transaction
-    from .artifact import load_version
-    from .probability import line_probability_from_prediction_row
 
     with transaction() as cur:
         if not schema_ready(cur):
@@ -191,6 +192,8 @@ def collect(activate=False, root=None):
         inserted = 0
         shifts = json.loads(state["payload"])["shifts"]
         for game in games:
+            from .artifact import load_version
+            from .probability import line_probability_from_prediction_row
             cur.execute("SELECT * FROM predictions WHERE game_id=%s AND model_version='ml-v2.0' ORDER BY created_at,id", (game["game_id"],))
             selected, _ = select_predictions([game], cur.fetchall(), now, "final_t60")
             if not selected:

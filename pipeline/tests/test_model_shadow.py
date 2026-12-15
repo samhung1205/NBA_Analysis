@@ -106,7 +106,7 @@ def test_unchanged_results_need_bounded_database_reads_as_ledger_grows():
         def fetchone(self):
             return {'now':NOW}
         def fetchall(self):
-            return rows
+            return [dict(row, result_revision="fixture") for row in rows]
     cur = Cursor()
     assert shadow._observe_results(cur) == 0
     assert cur.calls == 2
@@ -252,3 +252,27 @@ def test_db_materialization_writes_only_aggregates(db, monkeypatch):
         assert len(rows) == 2
         assert json.loads(rows[0]["payload"])["status"] == "NOT_ACTIVATED"
         assert "user_id" not in shadow.dumps(rows)
+
+
+def test_report_cache_delta_and_invalidation(db, caplog):
+    from core.read_cache import report_rows
+    caplog.set_level("INFO", logger="core.read_cache")
+    with db.transaction() as cur:
+        cur.execute("CREATE TEMP TABLE samples(id int PRIMARY KEY, v jsonb) ON COMMIT DROP")
+        cur.execute("""INSERT INTO samples VALUES(1,'[1]'),(2,'[2]')""")
+
+        def read():
+            return report_rows(cur, "sample", "SELECT * FROM samples WHERE id> %s", (0,), order_by="p.id DESC")
+
+        first = read()
+        first[0]["v"].clear()
+        assert read() == [{"id": 2, "v": [2]}, {"id": 1, "v": [1]}]
+        assert "total=2 downloaded=0" in caplog.messages[-1]
+        cur.execute("UPDATE samples SET v='[3]' WHERE id=2")
+        assert read()[0]["v"] == [3]
+        assert "total=2 downloaded=1" in caplog.messages[-1]
+        cur.execute("DELETE FROM samples WHERE id=2")
+        assert read() == [{"id": 1, "v": [1]}]
+        assert "total=1 downloaded=0" in caplog.messages[-1]
+        cur.execute("DELETE FROM samples")
+        assert read() == []

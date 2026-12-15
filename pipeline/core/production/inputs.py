@@ -80,7 +80,7 @@ def load_history(cur, as_of: datetime, *, injury_since: datetime | None = None, 
     else:
         games, stages, derived, players = _load_history_base(cur, as_of)
     since = None if full_injuries else injury_since or (as_of - INJURY_LOOKBACK)
-    if cache_dir is not None and not full_injuries:
+    if cache_dir is not None:
         from .injury_cache import load_recent
 
         index = load_recent(cur, since, as_of, cache_dir)
