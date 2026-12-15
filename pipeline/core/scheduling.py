@@ -53,6 +53,7 @@ def job_specs() -> list[JobSpec]:
     from .job_process import (
         early_prediction_job, final_prediction_job, injury_poll_job, injury_refresh_job, retrain_job,
     )
+    from .cold_packs import scheduled as quota_scheduled
     from .production.shadow import scheduled as shadow_scheduled
     from .production.observability import scheduled as model_monitor_scheduled
     from .odds.ingest import oddsapi_odds_job, twsport_odds_job
@@ -67,6 +68,8 @@ def job_specs() -> list[JobSpec]:
     from .config import settings
 
     return [
+        JobSpec("quota_archive", quota_scheduled, CronTrigger(hour=18, minute=18, timezone=TPE),
+                "每日 18:18 歸檔已取代且無實際下注引用的歷史資料", startup_catchup=False),
         JobSpec("model_shadow", shadow_scheduled, CronTrigger(minute="*", second=20, timezone=TPE),
                 "獨立影子實驗：每分鐘擷取 T-75~T-60 配對並觀測賽果；須 MODEL_SHADOW_ENABLED=true，不接入正式定價", startup_catchup=False),
         JobSpec("model_monitor", model_monitor_scheduled, CronTrigger(minute="14,44", timezone=TPE),

@@ -95,3 +95,26 @@ def test_archive_keeps_live_references_and_round_trips(db, game, setup, tmp_path
     with db.cursor() as cur:
         assert {name: _table(cur, name) for name in names} == original
         assert load_index(cur) == old_history
+
+
+def test_verified_pack_and_corrupt_rollback(db):
+    from core.cold_packs import compact, unpack_all
+    from psycopg import Error
+
+    with db.cursor() as cur:
+        cur.execute("""SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                       WHERE e.extname='pgcrypto' AND n.nspname='extensions'""")
+        if not cur.fetchone():
+            pytest.skip("requires pgcrypto in extensions")
+        cur.execute("""INSERT INTO cold_decisions VALUES (11,'{"id":11}', '[{"id":1}]')""")
+        cur.execute("SELECT * FROM cold_decisions")
+        expected = cur.fetchall()
+    with db.get_pool().connection() as conn:
+        assert compact(conn, before=date(2025, 1, 1), tables=["cold_decisions"]) == {"cold_decisions": 1}
+        with pytest.raises((ValueError, Error)), conn.transaction(), conn.cursor() as cur:
+            cur.execute("UPDATE cold_packs SET digest='broken'")
+            unpack_all(cur)
+        with conn.transaction(), conn.cursor() as cur:
+            unpack_all(cur)
+            cur.execute("SELECT * FROM cold_decisions")
+            assert cur.fetchall() == expected

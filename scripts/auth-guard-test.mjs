@@ -108,7 +108,7 @@ function fakeD1() {
       return { results: [] }
     },
     async run() {
-      if (/INSERT INTO users/.test(sql)) { users.push({ id: users.length + 1, email: this.args[0], hash: this.args[1] }); return { meta: { last_row_id: users.length } } }
+      if (/INSERT INTO users/.test(sql)) { users.push({ id: users.length + 1, email: this.args[0], password_hash: this.args[1] }); return { meta: { last_row_id: users.length } } }
       return { meta: {} }
     },
   })
@@ -132,7 +132,7 @@ await t('registration accepts a 12+ character password, stores a 100000-iteratio
   const r = await post({ DB: d1 }, { email: 'Me@Example.com', password: 'exactly12chr' })   // 剛好 12
   assert.equal(r.status, 201)
   assert.equal(d1.users.length, 1)
-  assert.match(d1.users[0].hash, /^pbkdf2\$100000\$/)
+  assert.match(d1.users[0].password_hash, /^pbkdf2\$100000\$/)
   const cookie = r.headers.get('set-cookie')
   assert.match(cookie, /nba_session=/); assert.match(cookie, /HttpOnly/i); assert.match(cookie, /SameSite=Lax/i)
   assert.match(cookie, /Max-Age=1209600/)                                                   // 14 天不變
@@ -149,6 +149,27 @@ await t('a crypto/runtime failure during registration returns a generic 500 (no 
     assert.ok(!/pbkdf2|iteration|NotSupported/i.test(txt), txt)
   } finally { crypto.subtle.deriveBits = orig; console.error = err }
 })
+await t('login issues a usable session, rejects wrong passwords, and logout clears the cookie', async () => {
+  const env = { DB: fakeD1(), SESSION_SECRET: GOOD }
+  const body = { email: 'test@example.invalid', password: crypto.randomUUID() }
+  assert.equal((await post(env, body)).status, 201)
+  const login = password => authRoutes.request('/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...body, password }),
+  }, env)
+  const denied = await login('incorrect')
+  assert.equal(denied.status, 401)
+  assert.equal(denied.headers.has('set-cookie'), false)
+  const response = await login(body.password)
+  assert.equal(response.status, 200)
+  const headers = { cookie: response.headers.get('set-cookie').split(';')[0] }
+  const me = await authRoutes.request('/me', { headers }, env)
+  assert.deepEqual(await me.json(), { authenticated: true, user: { uid: 1, email: body.email } })
+  const out = await authRoutes.request('/logout', { method: 'POST', headers }, env)
+  assert.match(out.headers.get('set-cookie'), /Max-Age=0/i)
+  assert.deepEqual(await (await authRoutes.request('/me', {}, env)).json(), { authenticated: false })
+})
+
 await t('session token signature / expiry behavior is unchanged', async () => {
   const tok = await createSessionToken(GOOD, 7, 'x@y.z')
   const p = await readSessionToken(GOOD, tok)

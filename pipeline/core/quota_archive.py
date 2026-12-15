@@ -126,6 +126,7 @@ def archive_history(conn, *, injury_before: date, snapshots_before: date, expect
     if conn.info.transaction_status != TransactionStatus.IDLE:
         raise ValueError("a dedicated idle connection is required")
     with conn.transaction(), conn.cursor() as cur:
+        cur.execute("SET LOCAL extra_float_digits=3")
         cur.execute("SET LOCAL lock_timeout = '5s'")
         cur.execute("SET LOCAL statement_timeout = '180s'")
         cur.execute("""LOCK TABLE bets, decision_snapshots, decision_opportunities, bet_sizing_snapshots,
@@ -165,11 +166,18 @@ def restore_history(conn):
     if conn.info.transaction_status != TransactionStatus.IDLE:
         raise ValueError("a dedicated idle connection is required")
     with conn.transaction(), conn.cursor() as cur:
+        cur.execute("SET LOCAL extra_float_digits=3")
         cur.execute("SET LOCAL lock_timeout = '5s'")
         cur.execute("SET LOCAL statement_timeout = '180s'")
         cur.execute("""LOCK TABLE decision_snapshots, decision_opportunities, bet_sizing_snapshots,
                        injury_report_entries, cold_injury_entries, cold_decisions,
                        cold_sizing_batches IN SHARE ROW EXCLUSIVE MODE""")
+        cur.execute("SELECT to_regclass('cold_packs') IS NOT NULL AS present")
+        if cur.fetchone()["present"]:
+            cur.execute("SELECT EXISTS(SELECT FROM cold_packs) AS packed")
+            if cur.fetchone()["packed"]:
+                from .cold_packs import unpack_all
+                unpack_all(cur)
         for live, cold, payload, single_row in (
             ("injury_report_entries", "cold_injury_entries", "entries", False),
             ("bet_sizing_snapshots", "cold_sizing_batches", "entries", False),
