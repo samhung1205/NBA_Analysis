@@ -27,6 +27,8 @@ export interface Db {
   atomic(steps: { sql: string; params?: unknown[] }[]): Promise<number[]>
   /** 目前使用的驅動名稱，供 /api/system/status 顯示 */
   readonly driver: 'postgres' | 'd1'
+  /** Postgres 經由哪條路連線：Cloudflare Hyperdrive 或直接連 DATABASE_URL */
+  readonly via?: 'hyperdrive' | 'direct'
 }
 
 /* ------------------------------------------------------------------ */
@@ -84,7 +86,7 @@ class PostgresDb implements Db {
   private sql: any
   private reconnected = false
 
-  constructor(private connect: () => any) {
+  constructor(private connect: () => any, readonly via: 'hyperdrive' | 'direct' = 'direct') {
     this.sql = connect()
   }
 
@@ -141,6 +143,18 @@ export function createPostgresDb(connect: () => any): Db {
   return new PostgresDb(connect)
 }
 
+/**
+ * 正式環境優先走 Hyperdrive（Cloudflare 在資料庫附近保留連線，不必每個請求重做 TLS/SCRAM 握手）；
+ * 沒有 binding 時退回 DATABASE_URL。Hyperdrive 設定關閉查詢快取，額度與盤口一律讀即時資料。
+ */
+export function postgresTarget(env: Pick<AppBindings, 'HYPERDRIVE' | 'DATABASE_URL'>):
+  { url: string; via: 'hyperdrive' | 'direct' } | null {
+  const hd = env.HYPERDRIVE?.connectionString
+  if (hd) return { url: hd, via: 'hyperdrive' }
+  if (env.DATABASE_URL) return { url: env.DATABASE_URL, via: 'direct' }
+  return null
+}
+
 /* ------------------------------------------------------------------ */
 /* Factory                                                             */
 /* ------------------------------------------------------------------ */
@@ -148,6 +162,8 @@ export function createPostgresDb(connect: () => any): Db {
 export type AppBindings = {
   DB?: D1Database
   DATABASE_URL?: string
+  /** Cloudflare Hyperdrive binding（只在 production 設定） */
+  HYPERDRIVE?: { connectionString: string }
   SESSION_SECRET?: string
   ALLOW_REGISTRATION?: string
   TWSPORT_SYNC_ENABLED?: string
@@ -155,19 +171,20 @@ export type AppBindings = {
 }
 
 export async function getDb(env: AppBindings): Promise<Db> {
-  if (env.DATABASE_URL) {
+  const target = postgresTarget(env)
+  if (target) {
     // 每個請求建立獨立連線，不可跨請求快取：Cloudflare Workers 禁止
     // 一個請求沿用另一個請求開啟的 socket I/O，跨請求共用連線物件
     // 會被 runtime 判定為掛起（實測會直接 500 "Worker's code had hung"）。
     const { default: postgres } = await import('postgres')
-    const url = env.DATABASE_URL
+    const { url, via } = target
     // 正常握手約 1 秒；卡住時 5 秒放棄並換新連線重試一次，最壞約 10 秒
     return new PostgresDb(() => postgres(url, {
       max: 1,
       idle_timeout: 5,
       connect_timeout: 5,
       prepare: false, // 相容 Supabase pgbouncer
-    }))
+    }), via)
   }
   if (env.DB) return new D1Db(env.DB)
   throw new Error(
