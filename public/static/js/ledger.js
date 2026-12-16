@@ -38,12 +38,12 @@
   const num = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
   const cur = () => bankroll?.account?.currency || 'TWD';
   const yuan = (v) => NBA.yuan(v, cur());
-  const md = (d) => (d ? `${Number(String(d).slice(5, 7))}/${Number(String(d).slice(8, 10))}` : '—');
+  const md = (d) => NBA.monthDay(d);
   const short = (abbr) => NBA.teamShort({ abbr });
   const sideText = (sel, home, away) => sel === 'home' ? short(home) : sel === 'away' ? short(away)
     : sel === 'over' ? '大' : sel === 'under' ? '小' : sel === 'draw' ? '和局' : sel;
   const optionText = (b) => {
-    const line = b.line != null && NEEDS_LINE[b.market] ? ` ${NBA.lineText(b.line, /spread$/.test(b.market))}` : '';
+    const line = b.line != null && NEEDS_LINE[b.market] ? `${NBA.NBSP}${NBA.lineText(b.line, /spread$/.test(b.market))}` : '';
     return `${label(MARKETS, b.market)}　${sideText(b.selection, b.home_abbr, b.away_abbr)}${line}`;
   };
 
@@ -56,6 +56,11 @@
   let tab = page.dataset.defaultTab === 'bankroll' ? 'bankroll' : 'bets';
   let filter = 'all';
   let brFlash = null;
+  // 注單先顯示最近 PAGE 筆，「顯示更多」每次再加 PAGE 筆；切換篩選時重新從 PAGE 筆開始
+  const PAGE = 20;
+  let shown = PAGE;
+  // 手動記錄表單在表格下方的寬度（主區塊窄於 700px，與 style.css 的 .lg-panel 斷點一致）
+  const formBelow = () => (page.clientWidth || window.innerWidth) < 1178;
 
   /* ------------------------------ 大標與摘要 ------------------------------ */
 
@@ -158,6 +163,7 @@
     const b = ev.target.closest('[data-filter]');
     if (!b) return;
     filter = b.dataset.filter;
+    shown = PAGE;
     if (filter === 'inactive' && !inactiveBets) await loadInactive();
     renderFilters();
     renderBets();
@@ -185,7 +191,7 @@
          <button type="button" class="lg-act" data-settle="${b.id}" aria-label="手動結算 ${esc(what)}">結算</button>`
       : `<span class="lg-why">${esc(String(b.void_reason || '').replace(/^corrected:/, '更正：'))}</span>`;
     return `<tr class="${active ? '' : 'is-inactive'}">
-      <td class="lg-c-date p-num" data-label="日期">${esc(md(b.betting_day || NBA.tpeDateStr(0)))}</td>
+      <td class="lg-c-date p-num" data-label="日期">${esc(md(NBA.betDay(b)))}</td>
       <th scope="row" class="lg-c-pick">
         <span class="lg-pick">${esc(optionText(b))}</span>
         <span class="lg-pick-sub">${esc(matchup)}${state ? `，${esc(state)}` : ''}</span>
@@ -193,7 +199,7 @@
       </th>
       <td class="t-num" data-label="賠率">${NBA.odds(b.odds)}</td>
       <td class="t-num" data-label="金額">${esc(num(b.stake) ? Math.round(b.stake).toLocaleString('en-US') : '—')}</td>
-      <td class="t-num lg-pnl" data-label="損益">${pnl == null ? '—' : esc(NBA.signed(Math.round(pnl), 0).replace('-', '−'))}</td>
+      <td class="t-num lg-pnl" data-label="損益">${pnl == null ? '—' : esc(NBA.signedInt(pnl))}</td>
       <td class="lg-c-result${b.result === 'win' && active ? ' is-win' : ''}" data-label="結果">${esc(result)}</td>
       <td class="lg-c-act"${active ? '' : ' data-label="原因"'}>${actions}</td>
     </tr>`;
@@ -205,16 +211,22 @@
     const any = (betsData.bets || []).length;
     if (!any && filter === 'all') {
       betsRoot.innerHTML = `<div class="lg-empty"><h2 class="lg-h2">還沒有注單</h2>
-        <p class="p-body">在台彩下注後，從決策中心按「記錄下注」，會一起保存當時的賠率、機率和額度。其他下注可以用${window.matchMedia('(max-width: 899px)').matches ? '下方' : '右邊'}的表單手動補記。</p>
+        <p class="p-body">在台彩下注後，從決策中心按「記錄下注」，會一起保存當時的賠率、機率和額度。其他下注可以用${formBelow() ? '下方' : '右邊'}的表單手動補記。</p>
         <a class="p-btn-primary" href="/decision">去決策中心</a></div>`;
       chartEl.innerHTML = '';
       return;
     }
     const empty = { pending: '沒有待結算的注單。', settled: '還沒有已結算的注單。', inactive: '沒有已作廢或已更正的紀錄。', all: '沒有注單。' }[filter];
+    const visible = list.slice(0, shown);
+    const rest = list.length - visible.length;
+    const more = rest > 0
+      ? `<div class="lg-more"><button type="button" class="p-btn" data-more>顯示更多</button><span class="p-note">已顯示 ${visible.length} 筆，還有 ${rest} 筆</span></div>`
+      : '';
     betsRoot.innerHTML = list.length ? `<div class="p-scroll" data-scroll-label="注單"><table class="p-table lg-table lg-bets">
         <caption class="sr-only">注單，新的在前</caption>
         <thead><tr><th scope="col">日期</th><th scope="col">選項</th><th scope="col" class="t-num">賠率</th><th scope="col" class="t-num">金額</th><th scope="col" class="t-num">損益</th><th scope="col">結果</th><th scope="col" class="lg-c-act">紀錄</th></tr></thead>
-        <tbody>${list.map(betRow).join('')}</tbody></table></div>
+        <tbody>${visible.map(betRow).join('')}</tbody></table></div>
+      ${more}
       <p class="p-note">更正會建立一筆新紀錄取代舊的，作廢會留下原因。兩種都不會刪掉原始紀錄；手動結算每次變更也都會記錄。</p>`
       : `<p class="p-body lg-none">${empty}</p>`;
     renderChart();
@@ -235,18 +247,24 @@
     const last = curve.length - 1;
     const hi = curve.reduce((a, p, i) => (Number(p.cumulative_pnl) > Number(curve[a].cumulative_pnl) ? i : a), 0);
     const lo = curve.reduce((a, p, i) => (Number(p.cumulative_pnl) < Number(curve[a].cumulative_pnl) ? i : a), 0);
-    const marks = [...new Set([hi, lo, last])].map((i) => {
+    // 標出最後一筆、最高、最低；兩點太近（例如最低點就是倒數第二筆）時只留優先的那個，數字和日期才不會疊在一起
+    const kept = [];
+    for (const i of [last, hi, lo]) {
+      if (kept.includes(i)) continue;
+      if (kept.every((k) => Math.abs(pts[k + 1][0] - pts[i + 1][0]) >= 72)) kept.push(i);
+    }
+    const marks = kept.map((i) => {
       const v = Math.round(Number(curve[i].cumulative_pnl));
       const [px, py] = pts[i + 1];
       const above = v >= 0;
       return `<circle class="lg-ch-dot" cx="${px}" cy="${py}" r="5"></circle>
-        <text class="lg-ch-val" x="${px}" y="${above ? py - 12 : py + 24}" text-anchor="middle">${esc(NBA.signed(v, 0).replace('-', '−'))}</text>
+        <text class="lg-ch-val" x="${px}" y="${above ? py - 12 : py + 24}" text-anchor="middle">${esc(NBA.signedInt(v))}</text>
         <text class="lg-ch-x" x="${px}" y="${H - 4}" text-anchor="middle">${esc(NBA.tpe(curve[i].placed_at).slice(0, 5))}</text>`;
     }).join('');
     const final = Math.round(Number(curve[last].cumulative_pnl));
     chartEl.innerHTML = `<section class="lg-chart" aria-labelledby="lg-chart-h">
       <div class="lg-chart-head"><h2 class="lg-h3" id="lg-chart-h">累積損益</h2>${note ? `<p class="p-note">${esc(note)}</p>` : ''}</div>
-      <svg class="lg-ch" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`累積損益：${curve.length} 筆已結算，目前 ${NBA.signed(final, 0)} 元`)}" >
+      <svg class="lg-ch" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`累積損益：${curve.length} 筆已結算，目前 ${NBA.signedInt(final)} 元`)}" >
         <line class="lg-ch-zero" x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}"></line>
         <text class="lg-ch-x" x="0" y="${y(0) - 6}">0 元</text>
         <polyline class="lg-ch-line" points="${pts.map((p) => p.join(',')).join(' ')}"></polyline>
@@ -353,6 +371,15 @@
     el?.focus();
   }
   betsRoot.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-more]')) {
+      // 顯示更多：焦點移到新出現的第一筆，鍵盤使用者不會跳回頁首
+      const first = shown;
+      shown += PAGE;
+      renderBets();
+      const cell = betsRoot.querySelectorAll('tbody tr')[first]?.querySelector('th');
+      if (cell) { cell.tabIndex = -1; cell.focus(); }
+      return;
+    }
     const t = ev.target.closest('[data-fix],[data-void],[data-settle]');
     if (!t) return;
     const attr = ['data-fix', 'data-void', 'data-settle'].find((a) => t.hasAttribute(a));
@@ -480,7 +507,7 @@
     }
     if (!bankroll.configured) {
       tablesEl.innerHTML = `<div class="lg-empty"><h2 class="lg-h2">還沒有資金紀錄</h2>
-        <p class="p-body">策略資金是你手動維護的金額，不連結銀行或台彩帳戶。用${window.matchMedia('(max-width: 899px)').matches ? '下方' : '右邊'}的表單建立初始資金後，決策中心才會產生可下金額；每個投注日的起始資金在當天第一次需要時凍結。</p></div>`;
+        <p class="p-body">策略資金是你手動維護的金額，不連結銀行或台彩帳戶。用${formBelow() ? '下方' : '右邊'}的表單建立初始資金後，決策中心才會產生可下金額；每個投注日的起始資金在當天第一次需要時凍結。</p></div>`;
       return;
     }
     const ls = bankroll.ledger || [];

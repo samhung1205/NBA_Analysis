@@ -61,6 +61,26 @@ const NBA = {
     now.setUTCDate(now.getUTCDate() + offsetDays);
     return now.toISOString().slice(0, 10);
   },
+  /** UTC ISO → 台北日期 YYYY-MM-DD；無法解析回傳 null */
+  tpeDateOf(iso) {
+    if (!iso) return null;
+    const t = new Date(iso).getTime();
+    if (!Number.isFinite(t)) return null;
+    return new Date(t + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  },
+  /**
+   * 注單的投注日：betting_day 優先，沒有就用開賽時間 date_utc 換算台北日期；兩者都沒有回傳 null。
+   * 不用今天代替，否則舊注單的日期每天都會變。
+   */
+  betDay(b) {
+    if (b?.betting_day) return String(b.betting_day).slice(0, 10);
+    return this.tpeDateOf(b?.date_utc);
+  },
+  /** YYYY-MM-DD → 12/17；沒有日期顯示「—」 */
+  monthDay(d) {
+    if (!d || !/^\d{4}-\d{2}-\d{2}/.test(String(d))) return '—';
+    return `${Number(String(d).slice(5, 7))}/${Number(String(d).slice(8, 10))}`;
+  },
   ago(minutes) {
     if (minutes === null || minutes === undefined) return '從未更新';
     if (minutes < 1) return '剛剛';
@@ -283,6 +303,13 @@ const NBA = {
     if (Number(s) === 0) return s;
     return (n > 0 ? '+' : '−') + s;
   },
+  /** 整數金額加正負號與千分位：+1,268、−1,268；負號用 U+2212 */
+  signedInt(v) {
+    if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '—';
+    const n = Math.round(Number(v));
+    if (n === 0) return '0';
+    return (n > 0 ? '+' : '−') + Math.abs(n).toLocaleString('en-US');
+  },
   signedPct(v, digits = 1) {
     if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '—';
     return this.signedNum(Number(v) * 100, digits) + '%';
@@ -358,15 +385,17 @@ const NBA = {
   gameHasCrossing(game) {
     return this.hasTwPricing(game) && this.twOutcomes(game).some(({ outcome }) => this.isCrossing(outcome));
   },
-  /** 選項文字：馬刺 −2.5、小 115.5、馬刺 */
+  /** 選項名稱裡隊名／大小與盤口之間的空格：不換行空格，避免「小」和「115.5」被拆成兩行 */
+  NBSP: ' ',
+  /** 選項文字：馬刺 −2.5、小 115.5、馬刺（中間是不換行空格） */
   sideLabel(market, o, game) {
     const short = (s) => this.teamShort(game?.[s]);
-    if (o.side === 'over' || o.side === 'under') return `${o.side === 'over' ? '大' : '小'} ${this.lineText(o.display_line ?? market.line)}`;
+    if (o.side === 'over' || o.side === 'under') return `${o.side === 'over' ? '大' : '小'}${this.NBSP}${this.lineText(o.display_line ?? market.line)}`;
     if (o.side === 'draw') return '和局';
     const name = o.side === 'home' || o.side === 'away' ? short(o.side) : String(o.side ?? '');
     const isSpread = /spread$/.test(market.market);
     const line = isSpread ? this.lineText(o.display_line, true) : '';
-    return line ? `${name} ${line}` : name;
+    return line ? `${name}${this.NBSP}${line}` : name;
   },
   optionLabel(market, o, game) {
     return `${this.MARKET_SHORT[market.market] || market.market_label || market.market} ${this.sideLabel(market, o, game)}`;
@@ -463,11 +492,14 @@ const NBA = {
       const diff = this.favMargin(game, fav);
       return diff !== null ? `模型看好${team}，預測贏 ${diff.toFixed(1)} 分。` : `模型看好${team}。`;
     }
+    // 勝率不到 PROB_LEAN 時，跟單場頁一樣先說五五波，不寫「模型看好」
+    const even = this.confidenceCategory(fav.prob) === 'even';
     const crossing = this.marketRows(game, { includeH1Ml: true }).filter((r) => this.isCrossing(r.outcome));
     if (crossing.length) {
-      return `模型看好${team}，過線的是${crossing[0].option}${crossing.length > 1 ? ` 等 ${crossing.length} 個` : ''}。`;
+      const which = `過線的是${crossing[0].option}${crossing.length > 1 ? ` 等 ${crossing.length} 個` : ''}。`;
+      return even ? `幾乎五五波，${which}` : `模型看好${team}，${which}`;
     }
-    return `模型看好${team}，但台彩賠率下沒有過線選項。`;
+    return even ? '幾乎五五波，台彩賠率下沒有過線選項。' : `模型看好${team}，但台彩賠率下沒有過線選項。`;
   },
   /**
    * 首頁大標（SPEC §5.2）。計數範圍：未開賽場次中，台彩且已定價的所有 outcome。
@@ -490,7 +522,18 @@ const NBA = {
     if (m) return { kind: 'crossing', text: `${dayWord} ${n} 個選項，只有 ${m} 個過線`, n, m };
     return { kind: 'no_crossing', text: `${dayWord} ${n} 個選項，沒有一個過線`, n, m };
   },
-  /** 台彩比較表（首頁 5 種玩法；單場頁 includeH1Ml = true 為 6 種） */
+  /** 比較表窄版第三行：賠率 1.75，損益兩平 57.1%（整數盤改寫退款機率） */
+  crossSubLine(o) {
+    const push = Number(o?.push_prob) > 0;
+    const be = push ? `，整數盤退款 ${this.pct(Number(o.push_prob))}`
+      : o?.raw_implied_prob != null && Number.isFinite(Number(o.raw_implied_prob)) ? `，損益兩平 ${this.pct(Number(o.raw_implied_prob))}` : '';
+    return `賠率 ${this.odds(o?.decimal_odds)}${be}`;
+  },
+  /**
+   * 台彩比較表（首頁 5 種玩法；單場頁 includeH1Ml = true 為 6 種）。
+   * 容器 600px 以下（.x-cmp 的 CSS）只留 選項、模型、期望值三欄：第一欄改成 玩法／選項／賠率與損益兩平 三行，
+   * 過線圖隱藏，不必左右滑。
+   */
   crossTable(game, { includeH1Ml = false } = {}) {
     const esc = (s) => this.esc(s);
     const body = this.marketRows(game, { includeH1Ml }).map((r) => {
@@ -498,18 +541,18 @@ const NBA = {
       const cross = this.isCrossing(o);
       const push = Number(o.push_prob) > 0;
       return `<tr class="${cross ? 'is-cross' : ''}">
-        <th scope="row">${esc(this.MARKET_SHORT[r.market.market] || r.market.market_label)}</th>
-        <td class="x-pick">${esc(r.label)}</td>
-        <td class="t-num">${this.odds(o.decimal_odds)}</td>
-        <td class="t-num">${push ? '—' : this.pct(o.raw_implied_prob)}</td>
+        <th scope="row"><span class="x-mkt">${esc(this.MARKET_SHORT[r.market.market] || r.market.market_label)}</span><span class="x-opt">${esc(r.label)}</span><span class="x-sub">${esc(this.crossSubLine(o))}</span></th>
+        <td class="x-pick x-c-wide">${esc(r.label)}</td>
+        <td class="t-num x-c-wide">${this.odds(o.decimal_odds)}</td>
+        <td class="t-num x-c-wide">${push ? '—' : this.pct(o.raw_implied_prob)}</td>
         <td class="t-num t-model">${this.pct(o.model_prob)}</td>
-        <td class="t-chart">${this.crossChart(o)}</td>
+        <td class="t-chart x-c-wide">${this.crossChart(o)}</td>
         <td class="t-ev">${this.crossTag(o, { stale: this.isStaleQuote(o) })}</td>
       </tr>`;
     }).join('');
-    return `<div class="p-scroll"><table class="p-table x-table">
+    return `<div class="p-scroll"><table class="p-table x-table x-cmp">
       <caption class="sr-only">${esc(this.teamShort(game.away))} 對 ${esc(this.teamShort(game.home))}：台彩盤口與模型比較</caption>
-      <thead><tr><th scope="col">玩法</th><th scope="col">較有利的一邊</th><th scope="col" class="t-num">賠率</th><th scope="col" class="t-num">損益兩平</th><th scope="col" class="t-num">模型</th><th scope="col" class="t-chart">有沒有過線</th><th scope="col" class="t-ev">期望值</th></tr></thead>
+      <thead><tr><th scope="col"><span class="x-wide-only">玩法</span><span class="x-narrow-only">選項</span></th><th scope="col" class="x-c-wide">較有利的一邊</th><th scope="col" class="t-num x-c-wide">賠率</th><th scope="col" class="t-num x-c-wide">損益兩平</th><th scope="col" class="t-num">模型</th><th scope="col" class="t-chart x-c-wide">有沒有過線</th><th scope="col" class="t-ev">期望值</th></tr></thead>
       <tbody>${body}</tbody></table></div>`;
   },
   /** 過線圖圖例 */
@@ -755,6 +798,23 @@ const NBA = {
       ...core.map((k) => comps.find((c) => c.key === k)).filter(Boolean),
       ...comps.filter((c) => !core.includes(c.key) && !['bankroll', 'actual_exposure'].includes(c.key) && bad(c)),
     ];
+  },
+  /** system_health 各元件的中文名稱（頁尾列出異常來源用；沒有對照時用 API 的 label） */
+  HEALTH_NAME: {
+    taiwan_odds: '台彩賠率', predictions: '模型預測', injuries: '傷病報告', schedule: '賽程與比分',
+    odds_api: '國際盤（診斷）', pricing: '定價', sizing: '理論注碼', paper_strategy: '前瞻驗證策略',
+    decision_board: '決策物化', bankroll: '策略資金', actual_exposure: '實際下注彙總',
+  },
+  HEALTH_STATE: { healthy: '正常', waiting: '等待中', stale: '過期', blocked: '受阻', not_configured: '未設定', error: '錯誤' },
+  /**
+   * 讓 overall 變成 degraded 的元件（伺服器 readiness() 以 error、blocked、stale、not_configured 判定），
+   * 回傳 [{ key, name, status, state }]；overall 不是 degraded 時回傳空陣列。
+   */
+  healthCauses(health) {
+    if (health?.overall !== 'degraded') return [];
+    return (health.components || [])
+      .filter((c) => ['error', 'blocked', 'stale', 'not_configured'].includes(c.status))
+      .map((c) => ({ key: c.key, name: this.HEALTH_NAME[c.key] || c.label || c.key, status: c.status, state: this.HEALTH_STATE[c.status] || c.status }));
   },
 
   /* ---------------- 模型戰績（SPEC §8）：只顯示 Python 報告已算好的數字 ---------------- */
