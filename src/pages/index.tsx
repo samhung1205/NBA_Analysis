@@ -120,8 +120,8 @@ const ledgerPage = (tab: 'bets' | 'bankroll') => (c: Context<{ Bindings: AppBind
         </div>
         <div id="lg-panel-bets" class="lg-panel" role="tabpanel" aria-labelledby="lg-tab-bets" hidden={tab !== 'bets'}>
           <div class="lg-main">
-            <div id="bets-root"><div class="p-placeholder" aria-hidden="true"><span></span><span></span><span></span></div></div>
             <div id="ledger-chart"></div>
+            <div id="bets-root"><div class="p-placeholder" aria-hidden="true"><span></span><span></span><span></span></div></div>
           </div>
           <div id="bet-form-wrap" class="lg-side"></div>
         </div>

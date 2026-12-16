@@ -124,9 +124,11 @@ body.theme-paper {
 }
 .theme-paper a { color: var(--ink); }
 .theme-paper a:hover { color: var(--red); }
+/* 文字連結要看得出能點：加底線。:where() 讓權重最低，導覽、品牌名稱、底部分頁列、按鈕各自的 text-decoration: none 會蓋過 */
+:where(.theme-paper) a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .theme-paper :focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 .theme-paper ::selection { background: var(--selected); color: var(--ink); }
-.theme-paper .skip-link { background: var(--ink); color: var(--paper); border-radius: 0; }
+.theme-paper .skip-link { background: var(--ink); color: var(--paper); border-radius: 0; text-decoration: none; }
 .theme-paper .num, .theme-paper .p-num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
 
 .paper-wrap {
@@ -267,6 +269,22 @@ body.theme-paper {
 .x-pill .p-num { font-size: 18px; }
 .x-pill-stale { background: transparent; color: var(--alert); box-shadow: inset 0 0 0 2px var(--alert); }
 
+/* 首頁與單場頁的比較表（NBA.crossTable）：寬版七欄；容器 600px 以下只留 選項、模型、期望值，不必左右滑 */
+.x-cmp .x-opt, .x-cmp .x-sub, .x-cmp .x-narrow-only { display: none; }
+@container (max-width: 600px) {
+  .x-cmp { min-width: 0; }
+  .x-cmp .x-c-wide, .x-cmp .x-wide-only { display: none; }
+  .x-cmp .x-narrow-only { display: inline; }
+  .x-cmp tbody th { white-space: normal; padding-right: 8px; }
+  .x-cmp .x-mkt { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+  .x-cmp .x-opt { display: block; font-size: 16px; font-weight: 700; line-height: 1.35; }
+  .x-cmp tr.is-cross .x-opt { font-weight: 900; }
+  .x-cmp .x-sub { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+  .x-cmp td.t-model { padding-right: 8px; font-size: 18px; }
+  /* 盤口過舊的過線標籤：數字和「賠率過舊」改成上下兩行，不撐寬期望值欄 */
+  .x-table .x-tag-stale { flex-direction: column; align-items: flex-end; gap: 0; }
+}
+
 /* ---------------- 今日賽事 / （SPEC §5） ---------------- */
 .gp { container-type: inline-size; }
 .gp-hero { display: flex; flex-wrap: wrap; gap: 28px 64px; align-items: flex-end; padding: 36px 0 32px; }
@@ -373,7 +391,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gr-halves th.is-strong { font-weight: 700; }
 .gr-halves td.t-num { font-size: 22px; font-weight: 700; padding-right: 0; }
 .gr-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 32px; }
-.gr-notes { margin: 0; padding-left: 1.1em; font-size: 14px; line-height: 1.7; color: var(--muted); flex: 1 1 340px; }
+.gr-notes { margin: 0; padding-left: 1.1em; list-style: disc; font-size: 14px; line-height: 1.7; color: var(--muted); flex: 1 1 340px; }
 
 @container (max-width: 900px) {
   .gr-hd { display: none; }
@@ -411,6 +429,10 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .x-legend-tick { display: inline-block; width: 3px; height: 18px; background: var(--ink); }
 .x-legend-dot { display: inline-block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--field-line); }
 .x-legend-dot.is-cross { background: var(--red); border-color: var(--red); }
+/* 比較表窄版不畫過線圖，圖例一起隱藏（要寫在 .x-legend 之後才蓋得過） */
+@container (max-width: 600px) {
+  .x-legend { display: none; }
+}
 
 /* ======================================================================
  * 單場對戰 /games/:id（SPEC §6）
@@ -489,7 +511,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gd-halves td.t-num.is-strong { font-weight: 700; }
 .gd-halves th.is-strong { font-weight: 700; }
 .gd-halves td.t-num.p-red { color: var(--red); }
-.gd-notes { margin: 0; padding-left: 1.1em; font-size: 15px; line-height: 1.75; }
+.gd-notes { margin: 0; padding-left: 1.1em; list-style: disc; font-size: 15px; line-height: 1.75; }
 
 .gd-forms { display: flex; flex-wrap: wrap; gap: 32px 64px; }
 .gd-form { flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -613,7 +635,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .dc-pick-main { font-size: 15px; font-weight: 700; }
 .dc-missing { margin-top: 32px; }
 .dc-h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
-.dc-notes { margin: 0; padding-left: 1.2em; font-size: 14px; line-height: 1.75; }
+.dc-notes { margin: 0; padding-left: 1.2em; list-style: disc; font-size: 14px; line-height: 1.75; }
 
 .dc-detail {
   min-width: 0; border: 2px solid var(--ink); padding: 20px 22px 24px; box-sizing: border-box; background: var(--paper);
@@ -645,7 +667,11 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .dc-d-why { margin: -8px 0 0; }
 .dc-d-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .dc-more { border-top: 1px solid var(--line); }
-.dc-more > summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; font-weight: 700; cursor: pointer; }
+.dc-more > summary { min-height: 44px; display: flex; align-items: center; font-size: 15px; font-weight: 700; cursor: pointer; list-style: none; }
+.dc-more > summary::-webkit-details-marker { display: none; }
+.dc-more > summary::after { content: '＋'; margin-left: 12px; font-weight: 500; }
+.dc-more[open] > summary::after { content: '－'; }
+.dc-more > summary:hover { color: var(--red); }
 .dc-more[open] > summary { border-bottom: 1px solid var(--line); }
 .dc-intl { margin-top: 8px; }
 
@@ -660,6 +686,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .dc-fresh-item.is-alert { border-top-color: var(--alert); }
 .dc-fresh-item.is-alert .dc-fresh-state { color: var(--alert); font-weight: 700; }
 .dc-evidence { margin: 0; max-width: 52em; }
+.dc-fresh-cause { margin: 0; max-width: 52em; font-size: 14px; line-height: 1.7; color: var(--alert); }
 
 /* 記錄視窗與底部額度列（數據報風格） */
 .theme-paper .modal-backdrop { background: color-mix(in srgb, var(--ink) 55%, transparent); }
@@ -714,6 +741,13 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
   .dc-filter-main, .dc-filter-games { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
   .dc-filter { padding: 9px 10px; flex: none; }
   .rec-fields { grid-template-columns: 1fr; }
+  /* 選項欄的「對戰・玩法」可以換行，長隊名時期望值欄才不會被擠出去 */
+  .dc-table .dc-pick-sub, .dc-table .dc-pick-main { white-space: normal; }
+}
+/* 360px 左右的手機：欄距再縮，三欄放得下有「賠率過舊」標籤的期望值 */
+@container (max-width: 400px) {
+  .dc-table td, .dc-table th { padding-left: 4px; padding-right: 8px; }
+  .dc-table td.t-ev, .dc-table th.t-ev { padding-right: 0; }
 }
 
 /* ======================================================================
@@ -839,10 +873,10 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 }
 
 /* ---------------- 我的帳本（SPEC §9）：/ledger、/bets、/bankroll 同一頁 ---------------- */
-.lg { container-type: inline-size; padding-bottom: 32px; }
+.lg { container-type: inline-size; padding: 36px 0 32px; }
 #ledger-body { display: flex; flex-direction: column; gap: 40px; }
 #ledger-body[hidden], .lg-gate:empty { display: none; }
-.lg-gate { max-width: 640px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; padding: 32px 0; }
+.lg-gate { max-width: 640px; display: flex; flex-direction: column; gap: 16px; align-items: flex-start; padding: 0 0 32px; }
 .lg-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 32px 48px; }
 .lg-hero-main { flex: 1 1 480px; display: flex; flex-direction: column; gap: 24px; }
 .lg-h1 { margin: 0; }
@@ -863,6 +897,8 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .lg-tabbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; border-top: 4px solid var(--ink); padding-top: 16px; }
 .lg-tabs, .lg-filters { display: flex; flex-wrap: wrap; gap: 4px; }
 .lg-filters[hidden] { display: none; }
+/* 「已作廢」在讀取前沒有數字：改成垂直置中，四個篩選的文字才對齊 */
+.lg-filters .dc-filter { align-items: center; }
 .lg-tab {
   min-height: 44px; padding: 0 16px; border: 0; background: transparent; color: var(--ink);
   font-family: var(--font-text); font-size: 17px; font-weight: 800; cursor: pointer;
@@ -902,6 +938,8 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .lg-table tr.is-inactive .lg-pick { font-weight: 700; }
 .lg-why { font-size: 14px; color: var(--muted); }
 .lg-reason { max-width: 240px; }
+.lg-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.lg-more .p-note { margin: 0; }
 .lg-dlg-kv { margin-bottom: 12px; }
 
 .lg-chart { border-top: 2px solid var(--ink); padding-top: 16px; display: flex; flex-direction: column; gap: 8px; }
@@ -914,8 +952,12 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .lg-ch-val { fill: var(--ink); font-family: var(--font-num); font-size: 22px; font-weight: 700; }
 .lg-ch-x { fill: var(--muted); font-family: var(--font-num); font-size: 15px; }
 
-@container (max-width: 900px) {
+/* 表格需要約 700px：主區塊放不下（容器 < 700 + 欄距 48 + 表單 430）時，手動記錄表單移到表格下方；ledger.js 的 formBelow() 用同一個寬度 */
+@container (max-width: 1177px) {
   .lg-panel { grid-template-columns: minmax(0, 1fr); }
+  .lg-side { max-width: 640px; }
+}
+@container (max-width: 900px) {
   .lg-cap { flex-basis: 100%; }
 }
 @container (max-width: 600px) {
@@ -959,7 +1001,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .theme-paper .rec-danger:hover { background: var(--ink); border-color: var(--ink); }
 
 /* ---------------- 傷病（SPEC §10）：每隊一段，粗線分隔，表格 ---------------- */
-.ij { container-type: inline-size; display: flex; flex-direction: column; gap: 32px; padding-bottom: 32px; }
+.ij { container-type: inline-size; display: flex; flex-direction: column; gap: 32px; padding: 20px 0 32px; }
 .ij-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .ij-hero { display: flex; flex-direction: column; gap: 12px; }
 .ij-hero .p-h1, .st-hero .p-h1, .lgn-h1 { margin: 0; }
@@ -985,7 +1027,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .ij-time { white-space: nowrap; color: var(--muted); font-size: 14px; }
 
 /* ---------------- 系統狀態（SPEC §10）：異常來源排最前，標題線用 --alert ---------------- */
-.st { container-type: inline-size; display: flex; flex-direction: column; gap: 32px; padding-bottom: 32px; }
+.st { container-type: inline-size; display: flex; flex-direction: column; gap: 32px; padding: 36px 0 32px; }
 .st-hero { display: flex; flex-direction: column; gap: 16px; }
 #status-headline.is-alert { color: var(--alert); }
 .st-facts { display: flex; flex-wrap: wrap; gap: 12px 48px; margin: 0; }

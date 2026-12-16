@@ -97,7 +97,8 @@ test('比較表每種玩法只列 EV 較高的一邊、依 EV 由高到低、沒
   ] })
   const rows = NBA.marketRows(g)
   deq(rows.map((r) => r.market.market), ['h1_total', 'spread', 'ml', 'total'])
-  deq(rows.map((r) => r.label), ['小 115.5', '馬刺 −4.5', '騎士', '大 224.5'])
+  // 選項名稱裡的空格是不換行空格（REVIEW-0-7 小地方），避免大標把「小」和「115.5」拆成兩行
+  deq(rows.map((r) => r.label), ['小\u00A0115.5', '馬刺\u00A0−4.5', '騎士', '大\u00A0224.5'])
   assert.equal(NBA.marketRows(g, { includeH1Ml: true })[0].market.market, 'h1_ml')
 })
 test('過線圖：整數盤（push_prob > 0）不畫圖，改寫退款機率', () => {
@@ -113,7 +114,8 @@ test('1 沒有預測 → 2 沒盤口五五波 → 3 沒盤口 → 4 有過線 �
   assert.equal(NBA.gameHeadline(game({ hwp: 0.52 })), '幾乎五五波，模型只略偏騎士。')
   assert.equal(NBA.gameHeadline(game({ hwp: 0.70 })), '模型看好騎士，預測贏 4.1 分。')
   const cross = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.52, markets: cross })), '模型看好騎士，過線的是上半場大小 小 115.5。')
+  // 勝率不到 55% 時首頁也先說五五波，和單場頁一致（REVIEW-0-7 B7）
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.52, markets: cross })), '幾乎五五波，過線的是上半場大小 小\u00A0115.5。')
   const none = [market('ml', [outcome('home', { model_prob: 0.66, ev_per_unit: -0.07 }), outcome('away', { model_prob: 0.34 })])]
   assert.equal(NBA.gameHeadline(game({ hwp: 0.3, markets: none })), '模型看好騎士，但台彩賠率下沒有過線選項。')
 })
@@ -168,10 +170,10 @@ test('單場大標依序：已開賽或結束 → 沒預測 → 沒台彩定價 
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.52 })).line1, '幾乎五五波，模型只略偏騎士')
   const one = [market('ml', [outcome('home'), outcome('away')]), market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
   const h1 = NBA.matchupHeadline(game({ hwp: 0.3, markets: one }))
-  deq([h1.pre, h1.red, h1.post], ['但只有', '上半場大小 小 115.5', '過線'])
+  deq([h1.pre, h1.red, h1.post], ['但只有', '上半場大小 小\u00A0115.5', '過線'])
   const two = [...one, market('spread', [outcome('home', { display_line: 4.5, ev_per_unit: 0.01 }), outcome('away', { display_line: -4.5 })])]
   const h2 = NBA.matchupHeadline(game({ hwp: 0.3, markets: two }))
-  deq([h2.pre, h2.red, h2.post], ['過線的是', '上半場大小 小 115.5', ' 等 2 個'])
+  deq([h2.pre, h2.red, h2.post], ['過線的是', '上半場大小 小\u00A0115.5', ' 等 2 個'])
   const none = [market('ml', [outcome('home', { edge_vs_fair: 0.03, ev_per_unit: -0.01 }), outcome('away')])]
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.3, markets: none })).pre, '但台彩賠率下沒有過線選項')
 })
@@ -359,6 +361,55 @@ test('尺標標籤分層：間距夠時上下交錯，擠在一起時往外開�
     last[ls[i]] = b.right
   })
   deq(NBA.labelLanes([]), [])
+})
+
+console.log('\n▌階段 0–7 檢查修正（docs/redesign/phase-8/REVIEW-0-7.md）')
+test('A2 注單投注日：有 betting_day 用它；只有 date_utc 換算台北日期（含跨日）；兩者都沒有顯示「—」，不用今天代替', () => {
+  assert.equal(NBA.betDay({ betting_day: '2026-12-17', date_utc: '2026-12-15T01:00:00Z' }), '2026-12-17')
+  // UTC 12/16 16:30 = 台北 12/17 00:30：換算後跨日
+  assert.equal(NBA.betDay({ betting_day: null, date_utc: '2026-12-16T16:30:00Z' }), '2026-12-17')
+  assert.equal(NBA.betDay({ date_utc: '2026-12-16T15:59:00Z' }), '2026-12-16')
+  assert.equal(NBA.betDay({ betting_day: '', date_utc: null }), null)
+  assert.equal(NBA.betDay({}), null)
+  assert.equal(NBA.monthDay(NBA.betDay({ date_utc: '2026-12-16T16:30:00Z' })), '12/17')
+  assert.equal(NBA.monthDay(NBA.betDay({})), '—')
+  assert.equal(NBA.tpeDateOf('not a date'), null)
+})
+test('A3 比較表窄版：第一欄有 玩法／選項／賠率與損益兩平 三行，寬版欄位標 x-c-wide', () => {
+  assert.equal(NBA.crossSubLine(outcome('home', { decimal_odds: 1.75, raw_implied_prob: 0.5714 })), '賠率 1.75，損益兩平 57.1%')
+  assert.equal(NBA.crossSubLine(outcome('over', { decimal_odds: 1.9, push_prob: 0.021 })), '賠率 1.90，整數盤退款 2.1%')
+  assert.equal(NBA.crossSubLine(outcome('home', { raw_implied_prob: null })), '賠率 1.90')
+  const g = game({ markets: [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])] })
+  const html = NBA.crossTable(g)
+  assert.match(html, /class="p-table x-table x-cmp"/)
+  assert.match(html, /<th scope="row"><span class="x-mkt">上半場大小<\/span><span class="x-opt">小 115\.5<\/span><span class="x-sub">賠率 1\.90，損益兩平 52\.6%<\/span><\/th>/)
+  // 窄版只留 選項、模型、期望值：其他欄都標 x-c-wide
+  const cells = html.match(/<td class="[^"]*"/g)
+  deq(cells.map((c) => c.includes('x-c-wide')), [true, true, true, false, true, false])
+})
+test('B7 首頁結論句：勝率不到 55% 時，有沒有過線都先說五五波', () => {
+  const none = [market('total', [outcome('over', { display_line: 224.5 }), outcome('under', { display_line: 224.5 })])]
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.505, markets: none })), '幾乎五五波，台彩賠率下沒有過線選項。')
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.6, markets: none })), '模型看好騎士，但台彩賠率下沒有過線選項。')
+  const two = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })]),
+    market('total', [outcome('over', { display_line: 224.5, ev_per_unit: 0.02 }), outcome('under', { display_line: 224.5 })])]
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.495, markets: two })), '幾乎五五波，過線的是上半場大小 小 115.5 等 2 個。')
+})
+test('B8 部分資料來源異常：列出 error、blocked、stale、not_configured 的元件，含頁尾四項以外的來源', () => {
+  const comp = (key, status, label = key) => ({ key, status, label })
+  const h = { overall: 'degraded', components: [comp('taiwan_odds', 'healthy'), comp('predictions', 'healthy'), comp('injuries', 'waiting'),
+    comp('schedule', 'healthy'), comp('odds_api', 'not_configured'), comp('pricing', 'stale'), comp('mystery', 'error', '新來源'), comp('bankroll', 'not_configured')] }
+  deq(NBA.healthCauses(h).map((c) => `${c.name}（${c.state}）`), ['國際盤（診斷）（未設定）', '定價（過期）', '新來源（錯誤）', '策略資金（未設定）'])
+  // 頁尾原本的四項 + 其他壞掉的來源都不包含 not_configured，所以會「四項全部正常」
+  assert.ok(NBA.freshnessComponents(h).every((c) => c.status !== 'not_configured'))
+  deq(NBA.healthCauses({ ...h, overall: 'healthy' }), [])
+  deq(NBA.healthCauses(null), [])
+})
+test('累積損益數字加千分位：+1,268、−1,268、0', () => {
+  assert.equal(NBA.signedInt(-1268), '−1,268')
+  assert.equal(NBA.signedInt(1268.4), '+1,268')
+  assert.equal(NBA.signedInt(0.3), '0')
+  assert.equal(NBA.signedInt(null), '—')
 })
 
 console.log(`\n${passed} passed`)

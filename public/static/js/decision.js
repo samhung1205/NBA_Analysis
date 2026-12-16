@@ -71,7 +71,7 @@
     const name = s === 'home' ? short(g.home) : s === 'away' ? short(g.away)
       : s === 'over' ? '大' : s === 'under' ? '小' : s === 'draw' ? '和局' : s;
     if (o.display_line == null || o.market_type === 'moneyline') return name;
-    return `${name} ${NBA.lineText(o.display_line, o.market_type === 'spread')}`;
+    return `${name}${NBA.NBSP}${NBA.lineText(o.display_line, o.market_type === 'spread')}`;
   };
   const optionPlain = (o, g) => `${MARKET[o.market] || o.market} ${sidePlain(o, g)}`;
   const ago = (iso) => {
@@ -134,7 +134,7 @@
     if (d.bankroll && d.bankroll.configured === false && h.kind !== 'no_bankroll') items.push(['', '尚未設定策略資金：只顯示期望值，不產生可下金額。<a href="/ledger">前往我的帳本</a>']);
     if (d.actual_exposure?.incomplete) items.push(['alert', '實際下注資料不完整，已下注比例可能低估，暫停新的可下額度。']);
     if (d.actual_exposure?.day_over_limit) items.push(['alert', `這個投注日已下注 ${pct(d.actual_exposure.day_fraction)}，超過上限 ${pct(d.actual_exposure.max_day_fraction, 0)}；剩餘 0（不修改已下注紀錄）。`]);
-    if (d.system_health?.overall === 'degraded') items.push(['', '部分資料來源異常，見頁尾「資料新不新鮮」。']);
+    if (d.system_health?.overall === 'degraded') items.push(['', '部分資料來源異常，頁尾「資料新不新鮮」列出是哪些來源。']);
     const draft = draftNotice(d);
     banner.innerHTML = draft || items.length
       ? `<ul class="dc-warn">${draft}${items.map(([c, m]) => `<li${c ? ' class="is-alert"' : ''}>${m}</li>`).join('')}</ul>` : '';
@@ -416,8 +416,9 @@
 
   /* --------------------------- 頁尾：新鮮度與證據 --------------------------- */
 
-  const HEALTH_ZH = { healthy: '正常', waiting: '等待中', stale: '過期', blocked: '受阻', not_configured: '未設定', error: '錯誤' };
-  const HEALTH_LABEL = { taiwan_odds: '台彩賠率', predictions: '模型預測', injuries: '傷病報告', schedule: '賽程與比分' };
+  // 名稱與狀態文字和頁尾「造成異常的是」同一份（NBA.HEALTH_NAME／HEALTH_STATE）
+  const HEALTH_ZH = NBA.HEALTH_STATE;
+  const HEALTH_LABEL = NBA.HEALTH_NAME;
 
   function renderHealth(d) {
     const h = d.system_health;
@@ -434,7 +435,12 @@
         ${c.detail ? `<span class="dc-fresh-detail">${esc(c.detail)}</span>` : ''}
       </li>`;
     }).join('');
-    healthEl.innerHTML = `<ul class="dc-fresh">${items}</ul><p class="p-note"><a href="/status">完整系統狀態</a></p>`;
+    // overall 為 degraded 時列出原因：not_configured 與上面四項以外的來源不會出現在清單裡，不列出會找不到是哪一個
+    const causes = NBA.healthCauses(h);
+    const causeLine = causes.length
+      ? `<p class="dc-fresh-cause"><strong>造成「部分資料來源異常」的是：</strong>${causes.map((c) => `${esc(c.name)}（${esc(c.state)}）`).join('、')}</p>`
+      : '';
+    healthEl.innerHTML = `<ul class="dc-fresh">${items}</ul>${causeLine}<p class="p-note"><a href="/status">完整系統狀態</a></p>`;
   }
 
   function renderEvidence(d) {
