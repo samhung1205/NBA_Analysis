@@ -82,8 +82,30 @@ ok('  ML edge 含模型機率/市場公允機率/抽水（D.2：Kelly 已停用�
   mlEdge?.model_prob != null && mlEdge?.market_fair_prob != null && mlEdge?.vig != null && mlEdge?.kelly_quarter === null)
 ok('  台彩抽水 > 0（返還率低於 100%）', (mlEdge?.vig ?? 0) > 0, `vig=${mlEdge?.vig}`)
 
+// 列表是精簡格式（只含台彩市場、無國際盤定價 / definitions / diagnostics）；完整定價與注碼以單場端點驗證
+const full = (await req(`/api/games/${g0?.id}`)).body
+const listPr = g0?.odds?.pricing
+const fullTw = (full?.odds?.pricing?.markets || []).filter((m) => m.source === 'twsport')
+const fullIntl = (full?.odds?.pricing?.markets || []).filter((m) => m.source !== 'twsport')
+ok('  列表精簡：pricing.markets 只有台彩、標示省略的國際盤數、狀態與單場相同', tomorrow.body?.view === 'list' &&
+  listPr?.markets?.length > 0 && listPr.markets.every((m) => m.source === 'twsport') && listPr.status === full?.odds?.pricing?.status &&
+  listPr.international_markets_omitted === fullIntl.length && fullIntl.length > 0 && !('international_books' in (g0?.odds || {})) &&
+  !('definitions' in listPr) && listPr.markets.every((m) => !('diagnostics' in m)), `omitted=${listPr?.international_markets_omitted}`)
+const pick = (o, keys) => Object.fromEntries(keys.map((k) => [k, o?.[k]]))
+const LIST_SZ = ['sizing_id', 'pricing_id', 'betting_day', 'qualification_status', 'mathematically_eligible', 'actionable', 'final_stake_fraction']
+ok('  列表台彩 outcome 數值與單場完全相同（sizing 只留識別 / 狀態欄位）', listPr?.markets?.length === fullTw.length &&
+  listPr.markets.every((m, i) => m.outcomes.length === fullTw[i].outcomes.length && m.outcomes.every((o, j) => {
+    const { sizing: ls, ...lo } = o
+    const { sizing: fs, ...fo } = fullTw[i].outcomes[j]
+    return JSON.stringify(lo) === JSON.stringify(fo) && JSON.stringify(ls) === JSON.stringify(fs ? pick(fs, LIST_SZ) : null)
+  })))
+ok('  列表 prediction 只留 features.data_quality，其餘預測欄位與單場相同',
+  JSON.stringify(g0?.prediction?.features) === JSON.stringify(full?.prediction?.features?.data_quality == null ? null
+    : { data_quality: full.prediction.features.data_quality }) &&
+  JSON.stringify({ ...g0?.prediction, features: null }) === JSON.stringify({ ...full?.prediction, features: null }))
+
 // D.2：定價（Python pricing engine 寫入；API 只讀）
-const pr = g0?.odds?.pricing
+const pr = full?.odds?.pricing
 ok('  odds.pricing 存在且已定價（pricing-v1 / proportional-v1）',
   pr?.pricing_version === 'pricing-v1' && pr?.no_vig_method === 'proportional-v1' && pr?.status === 'priced' && pr.markets.length > 0,
   `status=${pr?.status}`)
@@ -103,7 +125,7 @@ ok('  讓分 edge 以機率計算（不再用 line_gap）', spEdge?.edge != null
 
 // D.3：理論注碼（Python sizing engine 寫入 bet_sizing_snapshots；API 只讀）——這裡只驗證不變量，不重算 Kelly
 const EPS = 1e-9
-const sz = g0?.odds?.sizing
+const sz = full?.odds?.sizing
 ok('  odds.sizing 存在（risk-v1、已 sizing、policy 0.25 / 2% / 3% / 8%）',
   sz?.risk_policy_version === 'risk-v1' && sz?.status === 'sized' && sz?.policy?.kelly_multiplier === 0.25 &&
   sz?.policy?.max_bet_fraction === 0.02 && sz?.policy?.max_game_fraction === 0.03 && sz?.policy?.max_day_fraction === 0.08,
@@ -406,6 +428,9 @@ ok('  已實際下注的市場 → already_recorded、新增額度 0（不 top-u
 ok('  國際盤只作 diagnostic：沒有額度、標 international_market_diagnostic', allIntl.length > 0 &&
   allIntl.every((o) => o.status_group === 'diagnostic' && o.max_additional_stake_amount == null &&
     o.evidence_label === 'international_market_diagnostic' && o.capacity_valid === false))
+ok('  國際盤列為精簡格式（莊家 / 選項 / 賠率 / 期望值與界線欄位；不含機率與 Kelly 細節）', allIntl.length > 0 &&
+  allIntl.every((o) => o.bookmaker && o.market && o.side && 'decimal_odds' in o && 'ev_per_unit' in o && !('model_prob' in o) &&
+    !('full_kelly_fraction' in o)) && allTw.every((o) => 'model_prob' in o && 'full_kelly_fraction' in o))
 ok('  無 Python 端以外的 stake：TS 只傳遞物化值（qualified 金額 = 物化列）', qual.every((o) => typeof o.max_additional_stake_amount === 'number'))
 ok('  evidence：歷史投注證據 unavailable、bootstrap insufficient、prospective badge',
   B.evidence?.historical_betting_evidence?.status === 'unavailable' && B.evidence?.prospective_paper?.bootstrap?.status === 'insufficient_sample' &&
