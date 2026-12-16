@@ -28,7 +28,25 @@
 - 實際 `postgres.js` 連到只接受 TCP 不回應的本機埠，確認錯誤碼是 `CONNECT_TIMEOUT`。
 - `npm run build`；`test:auth` 16、`test:decision` 19、`test:status` 18、`test:model-reports` 7、`test:twsport-sync` 29、`test:ui` 40 通過。
 
-## 未驗證／未做
+## 部署（2026-12-17）
 
-- 尚未部署，正式環境的效果還沒觀察。
-- 根本做法是 Cloudflare Hyperdrive（在邊緣保留連線，不必每次握手）；屬新增平台服務，需先和使用者討論，未動。
+- 重試與字級：main `f267f8e`，Pages `762d4150`（production）。第一次在 detached HEAD 執行 `deploy:prod` 被判為 preview（`6312a88e`），改用 `npm run deploy:prod -- --branch main` 才上 production。
+- 部署後：`/healthz` 200、`db_driver=postgres`、未登入 `/api/bets` 401，靜態檔與建置一致。
+
+## 改用 Cloudflare Hyperdrive（2026-12-17，使用者同意）
+
+- 免費方案可用：每天 10 萬次查詢（UTC 0 點重置，超過當天經 Hyperdrive 的查詢會失敗，不會自動扣款）、每個設定約 20 條 origin 連線。只有網站經 Hyperdrive；Railway 排程器仍直連 Session pooler。
+- 設定 `nba-supabase`（id `5211e943898043e3ad20bbfa04aa8760`）：Supabase **直接連線**（依 Cloudflare 的 Supabase 指南，不經 Supavisor，因此不占排程器的 pooler 名額）、`--caching-disabled`（額度、盤口一律讀即時資料）、`--origin-connection-limit=10`。連線字串由本機設定組出、未輸出；建立時 Cloudflare 已實際連線驗證。
+- `wrangler.jsonc` 只在 `env.production` 加 `HYPERDRIVE` binding；本機 `pages dev` 仍用 D1。`getDb` 優先用 binding、否則退回 `DATABASE_URL`；只有 Hyperdrive 時 `SESSION_SECRET` 一樣 fail closed；`/api/system/status` 多回 `db_via`。
+- main `bd7c579`，Pages `1e51db50`。
+- 驗證：`test:db-retry` 8、`test:auth` 16、`test:decision` 19、`test:status` 18、`test:model-reports` 7、`test:twsport-sync` 29、`test:ui` 40；隔離 D1 `test:api` 162/162。正式站 `db_via=hyperdrive`，`/healthz` 200、未登入 `/api/bets` 401、四個頁面 200；DB 端 Hyperdrive 常駐約 5 條連線（總約 21／上限 60）。
+- 公開的 `/api/system/status` 逐筆約 0.4–0.5 秒（原 1.1–1.3 秒），偶有 1.1 秒。登入後：`/api/bets` 2.1→1.2 秒、`/api/bankroll` 3.4→2.7 秒、`/api/decision-board` 約 4 秒（之前未量）。
+
+## 回滾
+
+- 移除 `env.production.hyperdrive` 後重新部署即退回 `DATABASE_URL`；或 Pages 回滾到 `762d4150`（只有重試與字級）。`DATABASE_URL` secret 保留未動。
+
+## 未驗證／後續
+
+- 長時間的穩定度與每日查詢量尚未觀察；可在 Cloudflare 儀表板的 Hyperdrive 頁看用量。
+- 剩下的延遲主要來自每筆查詢都從台灣往返孟買；可評估 Smart Placement（讓網站在靠近資料庫的地方執行）或減少單一 API 的循序查詢數。

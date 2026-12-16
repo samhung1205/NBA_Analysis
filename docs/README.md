@@ -50,7 +50,7 @@
 
 | 文件 | 用途 |
 |---|---|
-| [api-connect-retry-2026-12-17.md](api-connect-retry-2026-12-17.md) | 網站 API 連線偶發卡在 SCRAM 握手：原因與重試一次的修正 |
+| [api-connect-retry-2026-12-17.md](api-connect-retry-2026-12-17.md) | 網站 API 連線偶發卡在 SCRAM 握手：重試一次、改走 Cloudflare Hyperdrive |
 | [dev-pitfalls.md](dev-pitfalls.md) | 開發踩坑紀錄：連線池、資料來源封鎖、APScheduler、PBKDF2 等 |
 | [../NBA預測平台規格書_兩階段.md](../NBA預測平台規格書_兩階段.md) | 原始規格書 v2.0 |
 
