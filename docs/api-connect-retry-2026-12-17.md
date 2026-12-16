@@ -49,4 +49,26 @@
 ## 未驗證／後續
 
 - 長時間的穩定度與每日查詢量尚未觀察；可在 Cloudflare 儀表板的 Hyperdrive 頁看用量。
-- 剩下的延遲主要來自每筆查詢都從台灣往返孟買；可評估 Smart Placement（讓網站在靠近資料庫的地方執行）或減少單一 API 的循序查詢數。
+- 剩下的延遲主要來自每筆查詢都從台灣往返孟買 → 已用下方的 Placement 處理。
+
+## Pages Functions 放在資料庫附近（2026-12-17，使用者同意）
+
+- 先開 `"placement": { "mode": "smart" }`（main `d7f6e62`）：Pages 專案設定已顯示 `smart`，回應有 `cf-placement` 標頭，但持續發流量 20 分鐘仍是 `local-TPE`，Cloudflare 沒有搬移。
+- 改用區域提示 `"placement": { "region": "aws:ap-south-1" }`（main `87075aa`，Pages `27229882`）；專案設定顯示 `mode: targeted`。這個模式不回 `cf-placement` 標頭，以速度判斷是否生效。免費。
+- 實測（家中網路，各 6 次；登入後各 3 次）：
+
+| 路徑 | 之前 | 之後 |
+|---|---|---|
+| `/healthz`（不查資料庫） | 0.06–0.09 秒 | 0.21–0.25 秒 |
+| 首頁 HTML `/` | 0.05–0.07 秒 | 0.20–0.24 秒 |
+| `/api/system/status` | 0.40–0.61 秒 | 0.24–0.27 秒 |
+| 單場頁 `/games/1` | 0.54–0.70 秒 | 0.24–0.28 秒 |
+| `/api/bets`（登入） | 1.2–1.4 秒 | 0.26–0.45 秒 |
+| `/api/bankroll`（登入） | 2.5–2.8 秒 | 0.28–0.44 秒 |
+| `/api/decision-board`（登入） | 4.0–4.3 秒 | 1.06–1.15 秒 |
+| `/api/games`（登入） | 2.7–2.9 秒 | 1.3–1.4 秒 |
+
+- 代價：不查資料庫的回應多約 0.15 秒；靜態檔 `/static/*` 不經 Functions，不受影響。剩下的時間主要是 1.5–2 MB 的大回應（另案縮小）。
+- 部署後：`/healthz` 200、未登入 `/api/bets` 401、`db_via=hyperdrive`、七個頁面 200；登入後決策中心正常載入、無主控台錯誤。
+- 回滾：刪掉 `placement` 重新部署，或 Pages 回滾到 `1e51db50`。
+- 注意：Placement Hints 在 Pages 文件未明列支援（實測有效）；Supabase 若改區域，要一起改這個值。
