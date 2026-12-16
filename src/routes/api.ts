@@ -498,6 +498,7 @@ api.get('/system/status', async (c) => {
   return c.json({
     checked_at: new Date().toISOString(),
     db_driver: db.driver,
+    db_via: db.via ?? null,
     stage: 'stage-2',
     note: db.driver === 'd1'
       ? '本機 D1 開發資料；狀態不代表正式環境。'

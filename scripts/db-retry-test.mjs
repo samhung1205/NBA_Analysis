@@ -1,7 +1,8 @@
 // Postgres adapter：連線階段逾時只換一條新連線重試一次；查詢錯誤不重試。
 // 用假的 postgres.js client，不連任何資料庫。
 import assert from 'node:assert/strict'
-import { createPostgresDb, isConnectTimeout } from '../src/db/index.ts'
+import { createPostgresDb, isConnectTimeout, postgresTarget } from '../src/db/index.ts'
+import { resolveSessionSecret } from '../src/lib/auth.ts'
 
 const timeout = () => Object.assign(new Error('write CONNECT_TIMEOUT'), { code: 'CONNECT_TIMEOUT' })
 
@@ -98,6 +99,23 @@ test('交易在連線逾時後整個重跑一次，每個語句只送出一次',
     'INSERT INTO bets(id) VALUES ($1)',
     'COMMIT',
   ])
+})
+
+test('有 Hyperdrive binding 時優先使用，否則退回 DATABASE_URL', () => {
+  const hd = { connectionString: 'postgresql://hd.example.test/db' }
+  assert.deepEqual(postgresTarget({ HYPERDRIVE: hd, DATABASE_URL: 'postgresql://direct.example.test/db' }),
+    { url: 'postgresql://hd.example.test/db', via: 'hyperdrive' })
+  assert.deepEqual(postgresTarget({ DATABASE_URL: 'postgresql://direct.example.test/db' }),
+    { url: 'postgresql://direct.example.test/db', via: 'direct' })
+  assert.equal(postgresTarget({}), null)
+})
+
+test('只有 Hyperdrive 也算正式環境：SESSION_SECRET 缺少或過弱就拒絕', () => {
+  const HYPERDRIVE = { connectionString: 'postgresql://hd.example.test/db' }
+  assert.throws(() => resolveSessionSecret({ HYPERDRIVE }), /SESSION_SECRET/)
+  assert.throws(() => resolveSessionSecret({ HYPERDRIVE, SESSION_SECRET: 'short' }), /SESSION_SECRET/)
+  const strong = 'x'.repeat(48)
+  assert.equal(resolveSessionSecret({ HYPERDRIVE, SESSION_SECRET: strong }), strong)
 })
 
 let failed = 0

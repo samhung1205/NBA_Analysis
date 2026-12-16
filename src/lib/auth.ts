@@ -27,13 +27,15 @@ const MIN_SECRET_LEN = 32
 
 /**
  * Session 簽章金鑰。
- * 正式環境（已設 DATABASE_URL = 使用 Postgres）必須有真正的隨機 SESSION_SECRET：
+ * 正式環境（已設 DATABASE_URL 或 HYPERDRIVE = 使用 Postgres）必須有真正的隨機 SESSION_SECRET：
  * 缺少、長度不足或等於開發預設值 → 丟錯（fail closed），避免任何人用公開的預設值偽造登入 cookie。
  * 沙盒（D1）仍沿用開發預設值，維持本機開發與 smoke test 的行為。
  */
-export function resolveSessionSecret(env: Pick<AppBindings, 'SESSION_SECRET' | 'DATABASE_URL'> | undefined): string {
+export function resolveSessionSecret(
+  env: Pick<AppBindings, 'SESSION_SECRET' | 'DATABASE_URL' | 'HYPERDRIVE'> | undefined
+): string {
   const secret = env?.SESSION_SECRET
-  if (env?.DATABASE_URL) {
+  if (env?.DATABASE_URL || env?.HYPERDRIVE) {
     if (!secret || secret === DEV_SECRET || secret.length < MIN_SECRET_LEN) {
       throw new Error(
         `SESSION_SECRET 未設定或過弱：正式環境需要至少 ${MIN_SECRET_LEN} 字元的隨機字串（openssl rand -base64 32）`

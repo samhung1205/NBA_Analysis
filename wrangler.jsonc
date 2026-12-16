@@ -33,6 +33,9 @@
   "env": {
     "production": {
       "d1_databases": [],
+      // 網站經 Cloudflare Hyperdrive 連 Supabase（直接連線、關閉查詢快取、origin 連線上限 10）。
+      // 沒有這個 binding 時，程式退回 DATABASE_URL（Session pooler）。
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "5211e943898043e3ad20bbfa04aa8760" }],
       "vars": {
         "TWSPORT_SYNC_ENABLED": "true",
         "TWSPORT_EXTENSION_ID": "kijmgoejmindnnhhkbpognmpciahnana"
