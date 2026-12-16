@@ -5,7 +5,8 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [
-    build(),
+    // 每次建置先清空 dist/，避免 deploy 時把已刪除或來源不明的舊檔一起上傳
+    build({ emptyOutDir: true }),
     devServer({
       adapter,
       entry: 'src/index.tsx'
