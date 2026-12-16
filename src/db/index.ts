@@ -70,13 +70,44 @@ export function toPgPlaceholders(sql: string): string {
   return sql.replace(/\?/g, () => `$${++i}`)
 }
 
+/** postgres.js 在 ReadyForQuery 之前逾時：此時還沒有送出任何語句，重試不會重複寫入。 */
+export function isConnectTimeout(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'CONNECT_TIMEOUT'
+}
+
+/**
+ * 每個請求自己的連線。建立連線偶爾會卡在 Supavisor 的密碼驗證（SCRAM）握手；
+ * 這種情況換一條新連線重試一次。只有連線階段的逾時才重試，查詢錯誤照常拋出。
+ */
 class PostgresDb implements Db {
   readonly driver = 'postgres' as const
-  constructor(private sql: any) {}
+  private sql: any
+  private reconnected = false
+
+  constructor(private connect: () => any) {
+    this.sql = connect()
+  }
+
+  private async withRetry<T>(op: (sql: any) => Promise<T>): Promise<T> {
+    const used = this.sql
+    try {
+      return await op(used)
+    } catch (error) {
+      if (!isConnectTimeout(error)) throw error
+      if (used === this.sql) {
+        // 同一個請求只換一次連線；並行查詢共用這條新連線
+        if (this.reconnected) throw error
+        this.reconnected = true
+        this.sql = this.connect()
+        Promise.resolve(used.end?.({ timeout: 0 })).catch(() => {})
+      }
+      return op(this.sql)
+    }
+  }
 
   async all<T>(rawSql: string, params: unknown[] = []): Promise<T[]> {
     const text = toPgPlaceholders(rawSql)
-    const rows = await this.sql.unsafe(text, params as any[])
+    const rows = await this.withRetry((sql) => sql.unsafe(text, params as any[]))
     return rows as unknown as T[]
   }
 
@@ -93,15 +124,21 @@ class PostgresDb implements Db {
   }
 
   async atomic(steps: { sql: string; params?: unknown[] }[]) {
-    return this.sql.begin(async (tx: any) => {
+    // BEGIN 在連線完成後才送出，所以連線逾時時整個交易都還沒開始
+    return this.withRetry((sql) => sql.begin(async (tx: any) => {
       const counts: number[] = []
       for (const s of steps) {
         const r = await tx.unsafe(toPgPlaceholders(s.sql), (s.params ?? []) as any[])
         counts.push(Number(r?.count ?? 0))
       }
       return counts
-    })
+    }))
   }
+}
+
+/** 測試用：以假的連線工廠建立 Postgres adapter */
+export function createPostgresDb(connect: () => any): Db {
+  return new PostgresDb(connect)
 }
 
 /* ------------------------------------------------------------------ */
@@ -123,13 +160,14 @@ export async function getDb(env: AppBindings): Promise<Db> {
     // 一個請求沿用另一個請求開啟的 socket I/O，跨請求共用連線物件
     // 會被 runtime 判定為掛起（實測會直接 500 "Worker's code had hung"）。
     const { default: postgres } = await import('postgres')
-    const pgClient = postgres(env.DATABASE_URL, {
+    const url = env.DATABASE_URL
+    // 正常握手約 1 秒；卡住時 5 秒放棄並換新連線重試一次，最壞約 10 秒
+    return new PostgresDb(() => postgres(url, {
       max: 1,
       idle_timeout: 5,
-      connect_timeout: 10,
+      connect_timeout: 5,
       prepare: false, // 相容 Supabase pgbouncer
-    })
-    return new PostgresDb(pgClient)
+    }))
   }
   if (env.DB) return new D1Db(env.DB)
   throw new Error(
