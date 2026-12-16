@@ -115,6 +115,24 @@ export function shapeOpportunity(r: any) {
   return o
 }
 
+/**
+ * 決策中心的國際盤列（international_diagnostic）只作對照：頁面只列 莊家 / 選項 / 賠率 / 期望值。
+ * 這裡從 shapeOpportunity 的結果挑出顯示與界線需要的欄位（值不變、不重算）：
+ * scope / evidence 標記、decision_status / status_group、capacity_valid 與（物化值為 null 的）金額欄位都保留，
+ * 讓前端與測試仍看得出這些列沒有任何可下額度。完整 Python 物化列仍在 decision_opportunities。
+ */
+const DIAGNOSTIC_FIELDS = [
+  'id', 'snapshot_id', 'game_id', 'scope_kind', 'evidence_label', 'source', 'bookmaker', 'market', 'market_type', 'period',
+  'side', 'line', 'display_line', 'decimal_odds', 'ev_per_unit', 'decision_status', 'status_group', 'display_rank',
+  'max_additional_stake_amount', 'suggested_stake_amount', 'capacity_valid',
+] as const
+
+export function diagnosticOpportunity(o: any) {
+  const out: Record<string, unknown> = {}
+  for (const k of DIAGNOSTIC_FIELDS) out[k] = o[k] ?? null
+  return out
+}
+
 export function shapeSnapshot(r: any) {
   return {
     id: Number(r.id),

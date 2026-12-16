@@ -25,7 +25,7 @@ import * as dq from '../db/decision-queries'
 import { getCurrentUser } from '../lib/auth'
 import { formatTpe, todayTpe, tpeDateString } from '../lib/time'
 import {
-  DECISION_VERSION, GROUP_TEXT, TAIWAN_ODDS_TEXT, day, evaluateBet, iso, json, num, readiness, riskStateOf,
+  DECISION_VERSION, GROUP_TEXT, TAIWAN_ODDS_TEXT, day, diagnosticOpportunity, evaluateBet, iso, json, num, readiness, riskStateOf,
   shapeOpportunity, shapeSnapshot,
 } from '../lib/decision'
 
@@ -86,7 +86,7 @@ r.get('/decision-board', async (c) => {
   const now = Date.now()
   const [games, sources] = await Promise.all([q.getGamesByTpeDate(db, date), q.getDataSources(db)])
   const gameIds = games.map((g) => Number(g.id))
-  const [predMap, absences] = await Promise.all([q.getLatestPredictions(db, gameIds), dq.getKeyAbsences(db, gameIds)])
+  const [predMap, absences] = await Promise.all([q.getLatestPredictions(db, gameIds, { withFeatures: false }), dq.getKeyAbsences(db, gameIds)])
 
   if (!(await dq.hasD5Schema(db))) {
     return c.json({
@@ -163,7 +163,8 @@ function displayGame(g: any, snap: any, opps: any[], pred: any, keyAbsences: num
     actual_bet_ids: sg?.actual_bet_ids ?? [],
     paper_decision: sg?.paper_decision ?? null,
     taiwan: mine.filter((o) => o.scope_kind === 'taiwan_primary'),
-    international: mine.filter((o) => o.scope_kind !== 'taiwan_primary'),
+    // 國際盤只作診斷：精簡欄位（見 diagnosticOpportunity），台彩列維持完整
+    international: mine.filter((o) => o.scope_kind !== 'taiwan_primary').map(diagnosticOpportunity),
   }
 }
 

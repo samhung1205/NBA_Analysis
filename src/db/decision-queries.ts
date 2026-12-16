@@ -51,8 +51,22 @@ export async function getLatestSnapshotAnyDay(db: Db, userId: number) {
   )
 }
 
+/** shapeOpportunity 讀的欄位（不含 user_id / betting_day / created_at；兩種方言共用 0008 的欄位名稱） */
+const OPPORTUNITY_COLUMNS = `id, snapshot_id, game_id, scope_kind, evidence_label, source, bookmaker, market, market_type, period,
+  outcome_set, side, line, display_line, model_target, model_threshold, comparator, settlement_rule, decimal_odds,
+  odds_snapshot_id, odds_fetched_at, odds_last_seen_at, pricing_snapshot_id, sizing_snapshot_id, prediction_id,
+  artifact_version, pricing_version, raw_implied_prob, fair_no_vig_prob, market_overround, model_prob, push_prob,
+  loss_prob, edge_vs_fair, ev_per_unit, d3_qualification_status, full_kelly_fraction, fractional_kelly_fraction,
+  single_bet_capped_fraction, theoretical_final_fraction, actual_game_exposure, remaining_game_fraction,
+  remaining_day_fraction, game_scale_factor, day_scale_factor, user_adjusted_fraction, day_start_bankroll,
+  max_additional_stake_amount, suggested_stake_amount, linked_bet_ids, linked_actual_fraction, paper_decision_id,
+  decision_status, status_group, display_rank, reasons, warnings`
+
 export async function getOpportunities(db: Db, snapshotId: number) {
-  return db.all<any>('SELECT * FROM decision_opportunities WHERE snapshot_id = ? ORDER BY display_rank, id', [snapshotId])
+  return db.all<any>(
+    `SELECT ${OPPORTUNITY_COLUMNS} FROM decision_opportunities WHERE snapshot_id = ? ORDER BY display_rank, id`,
+    [snapshotId]
+  )
 }
 
 export async function getOpportunityForUser(db: Db, id: number, userId: number) {

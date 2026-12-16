@@ -243,7 +243,50 @@ async function sizingByGame(db: any, pricing: Map<number, any[]> | null) {
   return byGame
 }
 
-/** 組裝賽事列表（含預測與盤口）—— 總覽頁的核心資料 */
+/*
+ * 賽事列表（/api/games、/games/today、/games/tomorrow）的精簡格式
+ * ------------------------------------------------------------
+ * 列表頁（今日賽事、帳本的賽事選單）只讀台彩已定價市場與少數預測欄位；完整內容仍由單場 GET /api/games/:id 回傳。
+ * 這裡只「拿掉」列表用不到的欄位，不改任何數值、狀態或計數：
+ *   - prediction.features → 只留 data_quality（列表的注意事項用）；完整 features / contributions 看單場。
+ *   - odds.international_books、國際盤的 pricing.markets（含其 outcomes 與 sizing）→ 不回傳，
+ *     以 pricing.international_markets_omitted 標示省略幾個；國際盤僅供診斷，單場頁照舊完整呈現。
+ *   - pricing / sizing 的 definitions 與 markets[].diagnostics → 不回傳（單場有）。
+ *   - 台彩 outcomes[].sizing → 只留識別與狀態欄位（列表只用 qualification_status 判斷賠率過舊）。
+ * pricing.status、unpriced_odds_snapshot_ids、odds.sizing 的狀態與 exposure 都在精簡前依完整資料算好，保持不變。
+ */
+const LIST_SIZING_FIELDS = [
+  'sizing_id', 'pricing_id', 'betting_day', 'qualification_status', 'mathematically_eligible', 'actionable', 'final_stake_fraction',
+] as const
+
+function listSizing(s: any) {
+  if (!s) return s ?? null
+  const out: Record<string, unknown> = {}
+  for (const k of LIST_SIZING_FIELDS) out[k] = s[k]
+  return out
+}
+
+function listPrediction(p: ReturnType<typeof shapePrediction>) {
+  if (!p) return p
+  const dq = p.features?.data_quality
+  return { ...p, features: dq == null ? null : { data_quality: dq } }
+}
+
+function listOdds(odds: ReturnType<typeof buildEdgeAnalysis>) {
+  const { international_books: _books, pricing, sizing, ...rest } = odds
+  const { definitions: _pd, markets, ...pricingRest } = pricing
+  const { definitions: _sd, ...sizingRest } = sizing
+  const tw = markets
+    .filter((m: any) => m.source === 'twsport')
+    .map(({ diagnostics: _d, ...m }: any) => ({ ...m, outcomes: m.outcomes.map((o: any) => ({ ...o, sizing: listSizing(o.sizing) })) }))
+  return {
+    ...rest,
+    sizing: sizingRest,
+    pricing: { ...pricingRest, markets: tw, international_markets_omitted: markets.length - tw.length },
+  }
+}
+
+/** 組裝賽事列表（含預測與盤口）—— 總覽頁的核心資料（精簡格式，見上） */
 async function buildGameList(db: any, tpeDate: string) {
   const games = await q.getGamesByTpeDate(db, tpeDate)
   const ids = games.map((g) => g.id)
@@ -258,13 +301,13 @@ async function buildGameList(db: any, tpeDate: string) {
     const oddsList = oddsMap.get(row.id) ?? []
     return {
       ...shapeGame(row),
-      prediction: shapePrediction(pred),
-      odds: buildEdgeAnalysis(
+      prediction: listPrediction(shapePrediction(pred)),
+      odds: listOdds(buildEdgeAnalysis(
         pred,
         oddsList,
         pricing == null ? null : (pricing.get(row.id) ?? []),
         sizing == null ? null : (sizing.get(row.id) ?? [])
-      ),
+      )),
     }
   })
 }
@@ -276,14 +319,14 @@ async function buildGameList(db: any, tpeDate: string) {
 api.get('/games/tomorrow', async (c) => {
   const db = await requestDb(c)
   const date = tomorrowTpe()
-  return c.json({ tpe_date: date, games: await buildGameList(db, date) })
+  return c.json({ tpe_date: date, view: 'list', games: await buildGameList(db, date) })
 })
 
 /** GET /api/games/today — 今日賽事（總覽頁切換用） */
 api.get('/games/today', async (c) => {
   const db = await requestDb(c)
   const date = todayTpe()
-  return c.json({ tpe_date: date, games: await buildGameList(db, date) })
+  return c.json({ tpe_date: date, view: 'list', games: await buildGameList(db, date) })
 })
 
 /** GET /api/games?date=YYYY-MM-DD — 任意台灣日期 */
@@ -293,7 +336,7 @@ api.get('/games', async (c) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return c.json({ error: 'date 格式須為 YYYY-MM-DD（台灣時間）' }, 400)
   }
-  return c.json({ tpe_date: date, games: await buildGameList(db, date) })
+  return c.json({ tpe_date: date, view: 'list', games: await buildGameList(db, date) })
 })
 
 /* ------------------------------------------------------------------ */

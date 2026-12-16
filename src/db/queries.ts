@@ -57,12 +57,20 @@ export async function getGameById(db: Db, id: number): Promise<GameRow | null> {
   return db.one<GameRow>(`${GAME_SELECT} WHERE g.id = ?`, [id])
 }
 
-/** 每場最新一筆預測（批次） */
-export async function getLatestPredictions(db: Db, gameIds: number[]) {
+/** 預測的顯示欄位（不含 features_json；那是每場約 5 KB 的 JSON，只有需要的端點才另外選） */
+const PREDICTION_COLUMNS = `p.id, p.game_id, p.model_version, p.created_at, p.home_win_prob, p.pred_margin, p.pred_total,
+  p.pred_home_h1, p.pred_away_h1, p.pred_home_h2, p.pred_away_h2, p.confidence`
+
+/**
+ * 每場最新一筆預測（批次）
+ * - withFeatures = false（決策中心）：不讀 features_json，減少 DB 傳輸。
+ */
+export async function getLatestPredictions(db: Db, gameIds: number[], opts: { withFeatures?: boolean } = {}) {
   if (!gameIds.length) return new Map<number, any>()
   const ph = gameIds.map(() => '?').join(',')
+  const select = opts.withFeatures === false ? PREDICTION_COLUMNS : `${PREDICTION_COLUMNS}, p.features_json`
   const rows = await db.all<any>(
-    `SELECT p.* FROM predictions p
+    `SELECT ${select} FROM predictions p
       WHERE p.game_id IN (${ph})
         AND p.created_at = (
           SELECT MAX(p2.created_at) FROM predictions p2 WHERE p2.game_id = p.game_id
@@ -82,6 +90,14 @@ export async function getLatestPredictionForGame(db: Db, gameId: number) {
 }
 
 /**
+ * 盤口的 API 欄位（shapeOdds 用到的；不含 raw_json / content_hash 等擷取稽核欄位，那些只留在 DB）。
+ * D1 與 Postgres 都有這些欄位（0001 + 0004）。
+ */
+const ODDS_COLUMNS = `o.id, o.game_id, o.fetched_at, o.source, o.market, o.line, o.home_odds, o.away_odds, o.over_odds, o.under_odds,
+  o.bookmaker, o.market_type, o.period, o.outcome_set, o.away_line, o.draw_odds, o.model_target, o.model_threshold,
+  o.market_status, o.source_updated_at, o.last_seen_at`
+
+/**
  * 每場 / 每來源 / 每 bookmaker / 每玩法的最新盤口（批次）
  * - D.1 起同一來源可有多家 bookmaker（The Odds API）：latest 以 bookmaker 分開取，不混在一起。
  *   舊資料 bookmaker 為 NULL → 視為來源本身（台彩只有自己一家）。
@@ -92,7 +108,7 @@ export async function getLatestOdds(db: Db, gameIds: number[]) {
   if (!gameIds.length) return new Map<number, any[]>()
   const ph = gameIds.map(() => '?').join(',')
   const rows = await db.all<any>(
-    `SELECT o.* FROM odds_snapshots o
+    `SELECT ${ODDS_COLUMNS} FROM odds_snapshots o
       WHERE o.game_id IN (${ph})
         AND o.fetched_at = (
           SELECT MAX(o2.fetched_at) FROM odds_snapshots o2
@@ -188,7 +204,7 @@ export async function getSizingForDay(db: Db, bettingDay: string, riskPolicyVers
 /** 單場完整盤口歷史（供折線圖） */
 export async function getOddsHistory(db: Db, gameId: number) {
   return db.all<any>(
-    `SELECT * FROM odds_snapshots WHERE game_id = ? ORDER BY fetched_at ASC, id ASC`,
+    `SELECT ${ODDS_COLUMNS} FROM odds_snapshots o WHERE o.game_id = ? ORDER BY o.fetched_at ASC, o.id ASC`,
     [gameId]
   )
 }
