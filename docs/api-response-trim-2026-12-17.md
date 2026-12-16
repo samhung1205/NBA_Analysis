@@ -68,3 +68,18 @@
 - 本機重現的國際盤列數、欄位長度與正式一致，但 `decision_snapshots.games` 等 JSON 內容是依長度合成，不是正式內容。
 - 單場 `/api/games/:id` 未縮小（它需要完整資料）；若之後要再縮，可考慮不回傳 `diagnostics` / `definitions`。
 - 若有本專案以外的程式讀列表端點的國際盤定價或完整 `features`，需改讀單場端點；repo 內除前端頁面與 smoke test 外沒有其他使用者。
+
+## 正式部署與實測（2026-12-17）
+
+- 合併進 main `5db2b81`（在 Hyperdrive 與 Placement 之後），Pages `71dd389c`。合併後 `npm run build`、`test:db-retry` 8、`test:auth` 16、`test:decision` 19、`test:status` 18、`test:model-reports` 7、`test:twsport-sync` 29、`test:ui` 40；隔離 D1 `test:api` 166/166。
+- 正式站（登入後，同一個 Chrome，各 3 次）：
+
+| API | 部署前 | 部署後 |
+|---|---|---|
+| `/api/games?date=2026-12-17`（13 場） | 2,019,831 B；1.30–1.71 秒 | 240,698 B；0.93–1.05 秒 |
+| `/api/decision-board?date=2026-12-17` | 1,542,162 B；1.04–1.67 秒 | 653,626 B；1.00–1.12 秒 |
+| `/api/games?date=2026-12-18` | 28,169 B；0.24–0.47 秒 | 5,743 B；0.37–0.47 秒 |
+| `/api/decision-board?date=2026-12-18` | 10,650 B；0.36–0.62 秒 | 10,650 B；0.32–0.37 秒 |
+
+- 畫面：今日賽事 12/17 全部展開後 13 張比較表、60 列、17 個「賠率過舊」標記、注意事項正常；單場 `/games/22658` 11 張表；決策中心 153 列、國際盤對照 54 列（莊家／選項／賠率／期望值）；帳本表單選單正常。四頁主控台都沒有錯誤；表格沒有 undefined／NaN。
+- `/healthz` 200、未登入 `/api/bets` 401、`db_via=hyperdrive`。
