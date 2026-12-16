@@ -5,9 +5,10 @@
   "pages_build_output_dir": "./dist",
   "compatibility_flags": ["nodejs_compat"],
 
-  // Smart Placement：讓 Pages Functions 在靠近資料庫（Supabase 孟買）的地方執行，
+  // Placement：讓 Pages Functions 在靠近資料庫（Supabase 孟買，aws:ap-south-1）的地方執行，
   // 每筆查詢不必在台灣與孟買之間往返；靜態檔（/static/*）不經 Functions，不受影響。
-  "placement": { "mode": "smart" },
+  // 2026-12-17 實測 "mode": "smart" 20 分鐘仍留在台灣（cf-placement: local-TPE），改用區域提示。
+  "placement": { "region": "aws:ap-south-1" },
 
   // ────────────────────────────────────────────────────────────
   // 開發期資料庫：D1 (local SQLite)
