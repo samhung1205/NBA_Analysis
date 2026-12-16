@@ -74,7 +74,9 @@
 
 ## 4. 頁面操作說明
 
-上方導覽列可切換各頁面。所有時間皆以**台灣時間（Asia/Taipei）**顯示。
+上方導覽列可切換各頁面：今日賽事、決策中心、傷病、模型戰績、我的帳本（`/ledger`，目前與 `/bankroll` 同一頁；`/bets` 仍可直接開啟）。系統狀態移到頁尾連結；目前頁面讀到即時資料來源異常時，連結旁會顯示紅字「部分資料異常」。所有時間皆以**台灣時間（Asia/Taipei）**顯示。
+
+> 2026-12-16 起依 [改版規格](docs/redesign/SPEC.md) 全站換成數據報風格，不再載入 Tailwind CDN 與 Font Awesome；進度與驗證見 [改版進度](docs/redesign/PROGRESS.md)。
 
 ### 4.1 賽事總覽 `/`
 
@@ -302,6 +304,7 @@ macOS 跑研究用評估（XGBoost）需 OpenMP：`brew install libomp`，見 [d
 | `npm run test:status` | 來源角色、排程休息、過期與警告分類（不連 DB） | 18 passed（2026-10-28） |
 | `npm run test:twsport-sync` | Chrome 同步權限、佇列、併發、白名單、collector 與前端重送恢復 | 29 passed（fixture／mock、斷線恢復、壓縮、進度與結果區分；2026-10-29） |
 | `npm run test:decision` | D.5 更正／出金回歸（記憶體 SQLite + Hono，不連網） | 19 passed |
+| `npm run test:ui` | 改版共用判斷：勝率取值、把握分類邊界、過線、結論句、各頁大標、尺標標籤分層（Node vm，不連網） | 35 passed（2026-12-16） |
 | `pytest`（pipeline） | Python 純邏輯 + DB 整合 | 上次完整稽核 741 passed；Phase E.1 後純邏輯 618 passed、推播 DB 7 passed |
 
 `test:api` 依賴 seed 測試資料，對正式資料庫執行會出現「games=0」類失敗，屬預期。

@@ -23,7 +23,8 @@
     "test:status": "node --experimental-transform-types --no-warnings --import ./scripts/register-ts-resolve.mjs scripts/source-health-test.mjs",
     "test:model-reports": "node --experimental-transform-types --no-warnings --import ./scripts/register-ts-resolve.mjs scripts/model-reports-test.mjs",
     "test:twsport-sync": "node --experimental-transform-types --no-warnings --import ./scripts/register-ts-resolve.mjs scripts/twsport-sync-test.mjs",
-    "test:decision": "node --experimental-transform-types --no-warnings --import ./scripts/register-ts-resolve.mjs scripts/decision-guard-test.mjs"
+    "test:decision": "node --experimental-transform-types --no-warnings --import ./scripts/register-ts-resolve.mjs scripts/decision-guard-test.mjs",
+    "test:ui": "node scripts/ui-helpers-test.mjs"
   },
   "dependencies": {
     "hono": "^4.12.30",

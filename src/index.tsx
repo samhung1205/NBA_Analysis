@@ -18,6 +18,16 @@ import auth from './routes/auth'
 import pages from './pages/index'
 import twsportSync from './routes/twsport-sync'
 
+
+/** 404／500 用的極簡頁：不經過共用外框（避免外框本身出錯），只載入 style.css，樣式同數據報風格 */
+const escapeHtml = (v: string) =>
+  v.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string)
+const plainPage = (title: string, body: string) => `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${title} — NBA 預測平台</title><link href="/static/style.css" rel="stylesheet"></head>
+  <body class="theme-paper"><main class="paper-wrap site-main plain-page">${body}
+  <p class="site-footer-note"><strong>模型輸出僅為機率參考，不保證獲利。</strong></p></main></body></html>`
+
 const app = new Hono<{ Bindings: AppBindings }>()
 
 app.use('*', logger())
@@ -39,7 +49,10 @@ app.onError((err, c) => {
   const message = err instanceof Error ? err.message : '伺服器錯誤'
   if (isApi) return c.json({ error: 'internal_error', message }, 500)
   return c.html(
-    `<pre style="padding:2rem;font-family:monospace;background:#0f172a;color:#f87171">伺服器錯誤：${message}</pre>`,
+    plainPage('伺服器錯誤', `<h1 class="p-h1">伺服器發生錯誤</h1>
+      <p class="p-lede">這一頁暫時無法顯示。請稍後重新整理；一直失敗時請查看系統狀態。</p>
+      <pre class="plain-error">${escapeHtml(message)}</pre>
+      <p><a class="p-btn" href="/status">看系統狀態</a></p>`),
     500
   )
 })
@@ -48,13 +61,9 @@ app.notFound((c) => {
   const isApi = new URL(c.req.url).pathname.startsWith('/api/')
   if (isApi) return c.json({ error: 'not_found' }, 404)
   return c.html(
-    `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
-     <title>找不到頁面</title><script src="https://cdn.tailwindcss.com"></script></head>
-     <body class="bg-slate-950 text-slate-300 flex items-center justify-center min-h-screen">
-       <div class="text-center"><p class="text-5xl font-bold text-slate-700 mb-3">404</p>
-       <p class="mb-4 text-sm">找不到這個頁面</p>
-       <a href="/" class="text-orange-400 text-sm hover:underline">返回賽事總覽</a></div>
-     </body></html>`,
+    plainPage('找不到頁面', `<h1 class="p-h1">找不到這個頁面</h1>
+      <p class="p-lede">網址可能打錯，或這個頁面已經移除。</p>
+      <p><a class="p-btn" href="/">回今日賽事</a></p>`),
     404
   )
 })

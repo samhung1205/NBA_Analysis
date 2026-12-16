@@ -1,94 +1,81 @@
 /**
- * 傷病中心 (規格書 §3.4-14)
- * 當日各隊傷病報告 + 主力缺陣警示
+ * 傷病（SPEC §10）：每隊一段、粗線分隔、用表格；狀態用文字加字重，確定缺陣最重。
+ * 資料：GET /api/injuries/today?date=YYYY-MM-DD（台灣時間日期）
  */
 
 (function () {
-  const root = document.getElementById('injuries-root');
-  const summary = document.getElementById('injuries-summary');
-  const picker = document.getElementById('inj-date');
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => NBA.esc(s);
+  const root = $('injuries-root');
+  const headline = $('injuries-headline');
+  const summary = $('injuries-summary');
+  const picker = $('inj-date');
+  const tabs = [...document.querySelectorAll('[data-inj-tab]')];
+  const RANK = { Out: 0, Doubtful: 1, Questionable: 2, Probable: 3, Available: 4 };
 
-  function teamCard(t) {
-    const alert = t.key_players_out > 0;
-    const rows = t.players
-      .map(
-        (p) => `<tr class="${p.key_absence_alert ? 'bg-red-950/20' : ''}">
-        <td class="text-xs">
-          <span class="injury-player">${NBA.esc(p.name || '—')}
-          ${p.is_starter ? '<span class="injury-starter text-amber-400">主力</span>' : ''}</span>
-        </td>
-        <td class="text-xs text-slate-400">${NBA.esc(p.position || '—')}</td>
-        <td>${NBA.statusBadge(p.status)}</td>
-        <td class="text-xs text-slate-400">${NBA.esc(p.reason || '—')}</td>
-        <td class="text-xs text-slate-400 whitespace-nowrap">${NBA.tpe(p.report_time_utc)}</td>
-      </tr>`
-      )
-      .join('');
+  const dayWord = (date) => date === NBA.tpeDateStr(0) ? '今天' : date === NBA.tpeDateStr(1) ? '明天'
+    : `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} `;
 
-    return `
-    <article class="min-w-0 rounded-xl border ${alert ? 'border-red-900/60' : 'border-slate-800'} bg-slate-900/60 overflow-hidden">
-      <header class="flex items-center justify-between px-4 py-2.5 border-b border-slate-800">
-        <h3 class="font-semibold text-sm">
-          <span class="text-slate-400 text-xs mr-1.5">${NBA.esc(t.team.abbr || '')}</span>
-          ${NBA.esc(NBA.teamName(t.team))}
-        </h3>
-        ${
-          alert
-            ? `<span class="edge-badge status-out"><i class="fas fa-triangle-exclamation"></i>主力缺陣 ${t.key_players_out} 人</span>`
-            : `<span class="text-xs text-slate-400">${t.players.length} 筆申報</span>`
-        }
-      </header>
-      <div class="overflow-x-auto" role="region" tabindex="0" aria-label="${NBA.esc(NBA.teamName(t.team))}傷病名單，可左右捲動">
-        <table class="stat-table injuries-table text-sm">
-          <thead><tr><th>球員</th><th>位置</th><th>狀態</th><th>原因</th><th>申報時間</th></tr></thead>
+  function teamSection(t) {
+    const name = NBA.teamName(t.team);
+    const players = [...(t.players || [])].sort((a, b) => (RANK[a.status] ?? 9) - (RANK[b.status] ?? 9)
+      || Number(!!b.is_starter) - Number(!!a.is_starter));
+    const rows = players.map((p) => `<tr>
+        <th scope="row"><span class="ij-player">${esc(p.name || '未具名球員')}</span>${p.is_starter ? '<span class="ij-key">主力</span>' : ''}</th>
+        <td data-label="位置">${esc(p.position || '—')}</td>
+        <td class="ij-status ${NBA.injuryWeight(p.status)}" data-label="狀態">${esc(NBA.INJURY_STATUS_ZH[p.status] || p.status || '狀態不明')}</td>
+        <td data-label="原因">${esc(p.reason || '—')}</td>
+        <td class="ij-time" data-label="申報時間">${esc(NBA.tpe(p.report_time_utc))}</td>
+      </tr>`).join('');
+    const id = `ij-${esc(t.team?.abbr || Math.random().toString(36).slice(2, 7))}`;
+    return `<section class="p-section ij-team" aria-labelledby="${id}">
+      <div class="ij-team-head">
+        <h2 class="p-h2 ij-h2" id="${id}">${esc(name)}</h2>
+        <p class="ij-count">${t.key_players_out ? `<strong>主力缺陣 ${t.key_players_out} 人</strong>，` : ''}${players.length} 筆申報</p>
+      </div>
+      <div class="p-scroll" data-scroll-label="${esc(name)}傷病名單">
+        <table class="p-table ij-table"><colgroup><col class="ij-c-player"><col class="ij-c-pos"><col class="ij-c-st"><col><col class="ij-c-time"></colgroup>
+          <caption class="sr-only">${esc(name)}傷病名單，依狀態由重到輕</caption>
+          <thead><tr><th scope="col">球員</th><th scope="col">位置</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col">申報時間</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
-    </article>`;
+    </section>`;
   }
 
+  let seq = 0;
   async function load(date) {
+    const my = ++seq;
     picker.value = date;
-    root.innerHTML = `<div class="grid gap-4 lg:grid-cols-2">${NBA.skeletonCards(4)}</div>`;
-    summary.innerHTML = '';
+    tabs.forEach((t) => t.setAttribute('aria-pressed', String(NBA.tpeDateStr(Number(t.dataset.injTab)) === date)));
+    const url = new URL(location.href);
+    if (date === NBA.tpeDateStr(0)) url.searchParams.delete('date'); else url.searchParams.set('date', date);
+    history.replaceState(null, '', url);
+    root.setAttribute('aria-busy', 'true');
     try {
       const d = await NBA.get(`/api/injuries/today?date=${encodeURIComponent(date)}`);
+      if (my !== seq) return;
       const teams = d.teams || [];
-      const keyOut = teams.reduce((s, t) => s + t.key_players_out, 0);
-      summary.innerHTML = `
-        <div class="flex flex-wrap gap-4 text-xs text-slate-400">
-          <span><i class="fas fa-clipboard-list mr-1 text-slate-400"></i>申報筆數 <span class="text-slate-100 font-semibold num">${d.total_reports}</span></span>
-          <span><i class="fas fa-people-group mr-1 text-slate-400"></i>涉及球隊 <span class="text-slate-100 font-semibold num">${teams.length}</span></span>
-          <span><i class="fas fa-triangle-exclamation mr-1 text-red-500"></i>主力缺陣 <span class="text-red-400 font-semibold num">${keyOut}</span></span>
-        </div>`;
-      if (!teams.length) {
-        root.innerHTML = NBA.empty(
-          `${date}（台灣時間）沒有傷病申報資料。NBA 官方於賽前一日當地 17:00 前申報，階段二排程會每 30 分鐘更新。`,
-          'fa-notes-medical'
-        );
-        return;
-      }
-      root.innerHTML = `<div class="grid gap-4 lg:grid-cols-2">${teams.map(teamCard).join('')}</div>`;
+      const h = NBA.injuriesHeadline(teams, dayWord(date));
+      headline.textContent = h.text;
+      summary.textContent = h.lede;
+      root.innerHTML = teams.length ? teams.map(teamSection).join('')
+        : `<div class="p-section"><p class="p-body">${esc(date)}（台灣時間）沒有任何球隊的傷病申報。賽程較少或官方還沒發布時會這樣，可以晚點再看。</p></div>`;
     } catch (e) {
-      root.innerHTML = NBA.error(`載入傷病資料失敗：${e.message}`);
+      if (my !== seq) return;
+      headline.textContent = '傷病申報沒有載入';
+      summary.textContent = '';
+      root.innerHTML = `<div class="p-error" role="alert"><p><strong>讀取 ${esc(date)} 的傷病資料失敗。</strong>伺服器回應：${esc(e.message)}。請稍後重試。</p>
+        <button type="button" class="p-btn" data-retry>重試</button></div>`;
+    } finally {
+      if (my === seq) root.setAttribute('aria-busy', 'false');
     }
   }
 
-  const tabs = document.querySelectorAll('[data-inj-tab]');
-  tabs.forEach((tab) => {
-    tab.addEventListener('click', () => {
-      tabs.forEach((t) => {
-        t.classList.remove('bg-orange-500/15', 'text-orange-300', 'font-medium');
-        t.classList.add('text-slate-400');
-        t.setAttribute('aria-pressed', 'false');
-      });
-      tab.classList.add('bg-orange-500/15', 'text-orange-300', 'font-medium');
-      tab.classList.remove('text-slate-400');
-      tab.setAttribute('aria-pressed', 'true');
-      load(NBA.tpeDateStr(Number(tab.dataset.injTab)));
-    });
-  });
-
+  tabs.forEach((tab) => tab.addEventListener('click', () => load(NBA.tpeDateStr(Number(tab.dataset.injTab)))));
   picker.addEventListener('change', () => picker.value && load(picker.value));
-  load(NBA.tpeDateStr(0));
+  root.addEventListener('click', (ev) => { if (ev.target.closest('[data-retry]')) load(picker.value || NBA.tpeDateStr(0)); });
+
+  const q = new URLSearchParams(location.search).get('date');
+  load(q && /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : NBA.tpeDateStr(0));
 })();
