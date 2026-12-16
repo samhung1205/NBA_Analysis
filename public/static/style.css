@@ -168,7 +168,7 @@ body.theme-paper {
 
 /* 字級（SPEC §2） */
 .p-h1 {
-  margin: 0; font-size: clamp(32px, 4.4vw, 56px); line-height: 1.18; font-weight: 900;
+  margin: 0; font-size: clamp(28px, 3.8vw, 48px); line-height: 1.18; font-weight: 900;
   letter-spacing: -0.01em; text-wrap: balance;
 }
 .p-h2 { margin: 0; font-size: 32px; line-height: 1.25; font-weight: 900; }
@@ -442,7 +442,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gd-meta { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; font-size: 15px; }
 .gd-meta a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .gd-dim { color: var(--muted); }
-.gd-h1 { font-size: clamp(30px, 4vw, 48px); line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }
+.gd-h1 { font-size: clamp(26px, 3.4vw, 40px); line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }
 .gd-teams { display: flex; flex-wrap: wrap; gap: 24px 48px; align-items: flex-end; }
 .gd-team { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .gd-team-home { align-items: flex-end; text-align: right; }
@@ -450,7 +450,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gd-team-name { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.15; font-weight: 900; color: var(--muted); }
 .gd-team.is-lead .gd-team-name { color: var(--ink); }
 .gd-big {
-  font-family: var(--font-num); font-weight: 800; font-size: clamp(120px, 17vw, 232px); line-height: 0.82;
+  font-family: var(--font-num); font-weight: 800; font-size: clamp(100px, 14vw, 192px); line-height: 0.82;
   letter-spacing: -0.02em; color: var(--score-dim); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .gd-team.is-lead .gd-big { color: var(--ink); }
@@ -572,7 +572,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 }
 .dc-hero { display: flex; flex-wrap: wrap; gap: 32px 64px; align-items: flex-end; padding: 28px 0 36px; }
 .dc-hero-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
-.dc-hero-main .p-h1 { font-size: clamp(32px, 4vw, 52px); line-height: 1.2; word-break: keep-all; overflow-wrap: anywhere; }
+.dc-hero-main .p-h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.2; word-break: keep-all; overflow-wrap: anywhere; }
 .dc-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .dc-cta:empty { display: none; }
 #decision-cta-extra:empty { display: none; }
@@ -754,7 +754,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
  * 模型戰績（SPEC §8）
  * ====================================================================== */
 .pf { container-type: inline-size; padding: 36px 0 32px; }
-.pf-h1 { font-size: clamp(32px, 4.4vw, 60px); word-break: keep-all; overflow-wrap: anywhere; }
+.pf-h1 { font-size: clamp(28px, 3.8vw, 50px); word-break: keep-all; overflow-wrap: anywhere; }
 .pf-hero { display: flex; flex-wrap: wrap; gap: 32px 64px; align-items: flex-end; }
 .pf-hero-main { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .pf-hit { flex: 1 1 320px; border-top: 2px solid var(--ink); padding-top: 12px; }
