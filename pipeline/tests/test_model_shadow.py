@@ -276,3 +276,27 @@ def test_report_cache_delta_and_invalidation(db, caplog):
         assert "total=1 downloaded=0" in caplog.messages[-1]
         cur.execute("DELETE FROM samples")
         assert read() == []
+
+
+@pytest.mark.parametrize("key", ["monitor-predictions", "shadow-pairs"])
+def test_report_restart_revalidates_disk_rows_and_recovers_corruption(db, monkeypatch, tmp_path, caplog, key):
+    from core import read_cache
+    monkeypatch.setenv("MODEL_ARTIFACT_DIR", str(tmp_path))
+    monkeypatch.setattr(read_cache, "_REPORTS", {})
+    caplog.set_level("INFO", logger="core.read_cache")
+    with db.transaction() as cur:
+        cur.execute("CREATE TEMP TABLE restart(id int PRIMARY KEY, payload text) ON COMMIT DROP")
+        cur.execute("INSERT INTO restart VALUES(1,'first'),(2,'second')")
+        def read():
+            read_cache._REPORTS.clear()
+            dates = ",".join(f"now() as {name}" for name in read_cache._REPORT_TIMES[key])
+            return read_cache.report_rows(cur, key, f"SELECT *,{dates} FROM restart", (), order_by="p.id")
+
+        initial = read()
+        assert read() == initial and "downloaded=0" in caplog.messages[-1]
+        cur.execute("DELETE FROM restart WHERE id=2")
+        cur.execute("UPDATE restart SET payload='changed'")
+        assert read() == [{**initial[0], "payload": "changed"}]
+        assert "total=1 downloaded=1" in caplog.messages[-1]
+        next(tmp_path.rglob("*.json")).write_text("invalid")
+        assert read()[0]["payload"] == "changed" and "downloaded=1" in caplog.messages[-1]

@@ -90,9 +90,9 @@ def compact(conn, *, before, tables, max_prices=5000):
         raise ValueError("dedicated connection and bounded batch required")
     with conn.transaction(), conn.cursor() as cur:
         _setup(cur)
-        cur.execute("SELECT (now() AT TIME ZONE 'Asia/Taipei')::date - 3 AS cutoff")
+        cur.execute("SELECT (now() AT TIME ZONE 'Asia/Taipei')::date + 1 AS cutoff")
         if before > cur.fetchone()["cutoff"]:
-            raise ValueError("retain three full local days")
+            raise ValueError("retain future local days")
         cur.execute("SELECT pg_advisory_xact_lock(hashtext('nba-cold-packs'))")
         counts = {}
         for table in tables:
@@ -147,7 +147,7 @@ def scheduled():
             state = cur.fetchone()
             if not state["started"]:
                 return
-            cutoff = state["today"] - timedelta(days=4)
+            cutoff = state["today"] + timedelta(days=1)
             cuts = dict(injury_before=state["utc_day"] - timedelta(days=8), snapshots_before=cutoff)
             counts = preview(cur, **cuts)
             size = counts.pop("database_bytes")
@@ -159,9 +159,77 @@ def scheduled():
                 raise RuntimeError("unusually large archive; review required")
         if any(counts.values()):
             archive_history(conn, **cuts, expected_counts=counts)
+        # Newly unreferenced sizing rows become eligible only after decisions move.
+        if counts["decisions"]:
+            with conn.cursor() as cur:
+                remaining = preview(cur, **cuts)
+                remaining.pop("database_bytes")
+            if remaining["sizing"] > 40000 or any(remaining[k] for k in ("decisions", "opportunities", "injuries")):
+                raise RuntimeError("archive scope changed; review required")
+            if remaining["sizing"]:
+                archive_history(conn, **cuts, expected_counts=remaining)
+        changed = set()
+        if counts["decisions"]:
+            changed.update(("decision_opportunities", "decision_snapshots"))
+        if counts["sizing"] or (counts["decisions"] and remaining["sizing"]):
+            changed.add("bet_sizing_snapshots")
         for scope in ("cold_decisions", "cold_sizing_batches", "prices"):
             for _ in range(6):
                 moved = compact(conn, before=cutoff, tables=[scope], max_prices=1200)
                 log.info("[quota] packed=%s", moved)
                 if not moved[scope]:
                     break
+                if scope == "prices":
+                    changed.update(("market_pricing_snapshots", "bet_sizing_snapshots"))
+                else:
+                    changed.add(scope)
+        if changed:
+            _reclaim_if_needed(conn, log, changed)
+
+
+def _reclaim_if_needed(conn, log, changed):
+    """Reclaim physical space only under pressure, outside game windows.
+
+    VACUUM FULL requires an exclusive lock. Use a separate short-lived
+    connection so lock/statement timeouts cannot leak to pooled callers.
+    """
+    import psycopg
+    from psycopg.rows import dict_row
+    from .config import settings
+
+    threshold = 410_000_000  # allow for other databases counted by the dashboard
+    source = conn.execute("SELECT current_schema() AS ns,current_database() AS db,"
+                          "pg_database_size(current_database()) AS n").fetchone()
+    if source["ns"] != "public" or source["n"] < threshold:
+        return
+    with psycopg.connect(settings.database_url, autocommit=True, row_factory=dict_row, connect_timeout=8) as c:
+        if c.execute("SELECT current_database() AS db,current_schema() AS ns").fetchone() != {
+                "db": source["db"], "ns": "public"} or c.info.host != conn.info.host or c.info.port != conn.info.port:
+            raise RuntimeError("maintenance connection mismatch")
+        c.execute("SET lock_timeout='500ms'")
+        c.execute("SET statement_timeout='25s'")
+        for table in ("decision_opportunities", "bet_sizing_snapshots", "cold_decisions",
+                      "cold_sizing_batches", "market_pricing_snapshots", "decision_snapshots"):
+            if table not in changed:
+                continue
+            state = c.execute("""SELECT pg_database_size(current_database()) AS n,
+                pg_total_relation_size(%s::regclass) AS bytes,
+                (SELECT sum(size) FROM pg_ls_waldir()) AS wal,
+                EXISTS(SELECT FROM games WHERE status IS DISTINCT FROM 'final'
+                    AND date_utc BETWEEN now()-interval '6 hours' AND now()+interval '2 hours') AS busy""",
+                (table,)).fetchone()
+            if state["n"] < 395_000_000 or state["busy"]:
+                break
+            if state["bytes"] < 2_000_000:
+                continue
+            if state["n"] + state["wal"] + 2 * state["bytes"] >= 1_450_000_000:
+                log.warning("[quota] insufficient rewrite headroom")
+                break
+            try:
+                c.execute("VACUUM (FULL, ANALYZE) " + table)
+            except (psycopg.errors.LockNotAvailable, psycopg.errors.QueryCanceled):
+                log.warning("[quota] deferred busy table %s", table)
+                break
+            log.info("[quota] reclaimed %s before=%d", table, state["bytes"])
+        log.info("[quota] final bytes=%d", c.execute(
+            "SELECT pg_database_size(current_database()) AS n").fetchone()["n"])

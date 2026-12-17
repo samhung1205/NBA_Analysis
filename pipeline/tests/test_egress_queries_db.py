@@ -97,3 +97,41 @@ def test_verified_query_hit_sends_only_revision_and_updates_changed_rows(db):
             assert fetch() == ([], 1)
         finally:
             cur.execute("DROP TABLE quota_test_rows")
+
+
+def test_at_tip_and_final_keep_full_board_without_market_downloads(db, game, setup):
+    prepare(db, game, setup, TIP-timedelta(hours=10))
+    with db.cursor() as cur:
+        for status in ("scheduled", "final"):
+            cur.execute("UPDATE games SET status=%s WHERE id=%s", (status, game))
+            old = _legacy(cur, game, TIP)
+            new = decision.load_day_inputs(cur, tpe_date(TIP), TIP)
+            assert old["odds"] and new["preds"]
+            assert new["odds"] == new["pricing"] == new["sizing"] == []
+
+            def render(rows):
+                return asdict(board.build_board(board.BoardInputs(
+                    now=TIP, betting_day=tpe_date(TIP), user_id=1, games=rows["games"],
+                    odds_rows=rows["odds"], pred_rows=rows["preds"],
+                    pricing_rows=rows["pricing"], sizing_rows=rows["sizing"])))
+            assert render(old) == render(new)
+
+
+def test_sizing_reference_cache_rechecks_asof_and_ties(db):
+    from core.pricing.queries import load_sizing_references
+    with db.transaction() as cur:
+        cur.execute("""CREATE TEMP TABLE bet_sizing_snapshots(
+            id bigint PRIMARY KEY,market_pricing_snapshot_id bigint,risk_policy_version text,
+            analysis_as_of timestamptz) ON COMMIT DROP""")
+        cur.execute("""INSERT INTO bet_sizing_snapshots VALUES
+            (1,10,'v',%s),(2,20,'v',%s),(3,10,'v',%s),(4,10,'v',%s)""",
+            (TIP, TIP, TIP+timedelta(seconds=1), TIP+timedelta(seconds=1)))
+
+        def ids(at):
+            return [r["id"] for r in load_sizing_references(cur, [10,20], "v", at)]
+        assert ids(TIP) == [1,2]
+        assert ids(TIP) == [1,2] and cur.rowcount == 1
+        assert ids(TIP+timedelta(seconds=1)) == [2,4]
+        cur.execute("DELETE FROM bet_sizing_snapshots WHERE id=4")
+        assert ids(TIP+timedelta(seconds=1)) == [2,3]
+        assert ids(TIP) == [1,2]

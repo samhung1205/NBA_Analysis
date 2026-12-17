@@ -10,33 +10,40 @@ from uuid import uuid4
 _OLD_DECISIONS = """
     WITH ranked AS (
         SELECT id, betting_day,
-               row_number() OVER (PARTITION BY user_id, betting_day ORDER BY last_confirmed_at DESC, id DESC) AS rank
+               row_number() OVER (PARTITION BY user_id, betting_day ORDER BY last_confirmed_at DESC, id DESC) AS rank,
+               row_number() OVER (PARTITION BY user_id, betting_day ORDER BY as_of DESC, id DESC) AS api_rank
         FROM decision_snapshots
     ), referenced AS (
         SELECT decision_snapshot_id AS id FROM bets WHERE decision_snapshot_id IS NOT NULL
         UNION
         SELECT o.snapshot_id FROM bets b JOIN decision_opportunities o ON o.id = b.decision_opportunity_id
     )
-    SELECT r.id FROM ranked r WHERE r.betting_day < %s AND r.rank > 1
+    SELECT r.id FROM ranked r WHERE r.betting_day < %s AND r.rank > 1 AND r.api_rank > 1
+      AND r.betting_day NOT IN (
+          SELECT (g.date_utc AT TIME ZONE 'Asia/Taipei')::date FROM games g
+          WHERE g.status IS DISTINCT FROM 'final' AND g.date_utc IS NOT NULL)
+      AND r.id NOT IN (
+          SELECT o.snapshot_id FROM decision_opportunities o LEFT JOIN games g ON g.id=o.game_id
+          WHERE g.status IS DISTINCT FROM 'final' AND o.snapshot_id IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM referenced p WHERE p.id = r.id)
 """
 
 _OLD_SIZING = """
-    WITH heads AS (
-        SELECT market_pricing_snapshot_id, risk_policy_version, max(analysis_as_of) AS latest
-        FROM bet_sizing_snapshots GROUP BY 1, 2
-    ), day_heads AS (
-        SELECT betting_day, risk_policy_version, max(analysis_as_of) AS latest
-        FROM bet_sizing_snapshots GROUP BY 1, 2
+    WITH ranked AS MATERIALIZED (
+        SELECT id,game_id,betting_day,analysis_as_of,
+            max(analysis_as_of) OVER (PARTITION BY market_pricing_snapshot_id,risk_policy_version) AS quote_head,
+            max(analysis_as_of) OVER (PARTITION BY betting_day,risk_policy_version) AS day_head
+        FROM bet_sizing_snapshots
     ), referenced AS (
         SELECT sizing_snapshot_id AS id FROM decision_opportunities WHERE sizing_snapshot_id IS NOT NULL
         UNION
         SELECT reference_sizing_snapshot_id FROM bets WHERE reference_sizing_snapshot_id IS NOT NULL
     )
-    SELECT s.id FROM bet_sizing_snapshots s
-    JOIN heads h USING (market_pricing_snapshot_id, risk_policy_version)
-    JOIN day_heads d USING (betting_day, risk_policy_version)
-    WHERE s.betting_day < %s AND s.analysis_as_of < h.latest AND s.analysis_as_of < d.latest
+    SELECT s.id FROM ranked s
+    WHERE s.betting_day < %s AND EXISTS (
+        SELECT FROM games g WHERE g.id=s.game_id AND g.status='final'
+        AND (g.date_utc AT TIME ZONE 'Asia/Taipei')::date=s.betting_day)
+      AND s.analysis_as_of < s.quote_head AND s.analysis_as_of < s.day_head
       AND NOT EXISTS (SELECT 1 FROM referenced p WHERE p.id = s.id)
 """
 
@@ -49,11 +56,11 @@ _OLD_INJURIES = """
 def _cutoffs(cur, injury_before, snapshots_before):
     if not isinstance(injury_before, date) or not isinstance(snapshots_before, date):
         raise TypeError("explicit date cutoffs are required")
-    cur.execute("""SELECT (now() AT TIME ZONE 'Asia/Taipei')::date - 3 AS local_before,
+    cur.execute("""SELECT (now() AT TIME ZONE 'Asia/Taipei')::date + 1 AS local_before,
                           (now() AT TIME ZONE 'UTC')::date - 7 AS utc_before""")
     bounds = cur.fetchone()
     if injury_before > bounds["utc_before"] or snapshots_before > bounds["local_before"]:
-        raise ValueError("retain at least seven UTC days of injury entries and three Taipei days of snapshots")
+        raise ValueError("retain at least seven UTC days of injury entries and all future Taipei days")
 
 
 def preview(cur, *, injury_before: date, snapshots_before: date):
@@ -129,7 +136,7 @@ def archive_history(conn, *, injury_before: date, snapshots_before: date, expect
         cur.execute("SET LOCAL extra_float_digits=3")
         cur.execute("SET LOCAL lock_timeout = '5s'")
         cur.execute("SET LOCAL statement_timeout = '180s'")
-        cur.execute("""LOCK TABLE bets, decision_snapshots, decision_opportunities, bet_sizing_snapshots,
+        cur.execute("""LOCK TABLE games, bets, decision_snapshots, decision_opportunities, bet_sizing_snapshots,
                        injury_reports, injury_report_entries IN SHARE ROW EXCLUSIVE MODE""")
         _cutoffs(cur, injury_before, snapshots_before)
         for table, select, cutoff in (

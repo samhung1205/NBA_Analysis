@@ -50,14 +50,56 @@ def read_unchanged(cur, key, select, params, *, order_by="id"):
 # revision map per report. A single statement returns the complete ordered
 # key set plus only changed rows, even under READ COMMITTED.
 _REPORTS = {}
+_REPORT_TIMES = {"monitor-predictions": ("created_at",),
+                 "shadow-pairs": ("scheduled_tipoff", "observed_at")}
+
+
+def _disk_report(cur, key):
+    """Only public model projections. No credentials, bets or account rows."""
+    import os
+    from pathlib import Path
+    from .production.input_cache import _digest
+
+    root = os.getenv("MODEL_ARTIFACT_DIR")
+    if not root or key not in _REPORT_TIMES:
+        return None
+    info = cur.connection.info
+    cur.execute("SELECT current_schema() AS scope")
+    namespace = _digest([info.host, info.port, info.dbname, info.user, cur.fetchone()["scope"]])
+    return Path(root) / ".runtime-cache" / "reports" / f"{namespace}-{key}.json"
+
+
+def _load_report(path, key):
+    from datetime import datetime
+    from .production.input_cache import _read
+
+    def decode(body):
+        rows = {}
+        for rev, row in body:
+            for name in _REPORT_TIMES[key]:
+                row[name] = datetime.fromisoformat(row[name])
+            rows[row["id"]] = (rev, row)
+        return rows
+
+    return _read(path, key, decode) or {}
+
+
+def _save_report(path, key, current):
+    from .production.input_cache import _write
+    body = [(rev, {**row, **{name: row[name].isoformat() for name in _REPORT_TIMES[key]}})
+            for rev, row in current.values()]
+    _write(path, key, body)
 
 
 def report_rows(cur, key, select, params, *, order_by):
     import json
     import logging
 
+    path = _disk_report(cur, key)
     with _LOCK:
-        prior = _REPORTS.get(key, {})
+        prior = _REPORTS.get(key)
+    if prior is None:
+        prior = _load_report(path, key) if path else {}
     known = {str(k): v[0] for k, v in prior.items()}
     cur.execute(f"""WITH picked AS MATERIALIZED ({select}),
         checked AS MATERIALIZED (
@@ -85,5 +127,7 @@ def report_rows(cur, key, select, params, *, order_by):
             _REPORTS[key] = current
         else:
             _REPORTS.pop(key, None)
+    if path and len(current) <= _MAX_ROWS_PER_ENTRY and (downloads or len(current) != len(prior)):
+        _save_report(path, key, current)
     logging.getLogger(__name__).info("[report-cache] %s total=%d downloaded=%d", key, len(current), downloads)
     return [deepcopy(row) for _, row in current.values()]

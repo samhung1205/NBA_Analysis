@@ -29,7 +29,14 @@ def load_relevant_pricings(cur, game_ids, odds, predictions, as_of):
     selected = {gid: select_prediction(predictions, gid, as_of) for gid in game_ids}
     pred_ids = [p.prediction_id for p in selected.values() if p is not None]
     no_prediction = [gid for gid, p in selected.items() if p is None]
-    return read_unchanged(cur, ("pricing", tuple(sorted(game_ids))), """SELECT * FROM market_pricing_snapshots
+    return read_unchanged(cur, ("pricing", tuple(sorted(game_ids))), """SELECT
+        id,game_id,analysis_as_of,odds_fetched_at,odds_snapshot_id,prediction_id,pricing_version,
+        source,bookmaker,market,market_type,period,outcome_set,line,display_line,side,status,status_reason,
+        settlement_rule,decimal_odds,model_prob,push_prob,loss_prob,ev_per_unit,edge_vs_fair,
+        fair_no_vig_prob,model_version,artifact_version,warnings,model_target,model_threshold,
+        comparator,raw_implied_prob,market_overround,
+        jsonb_build_object('data_quality_flags',diagnostics->'data_quality_flags') AS diagnostics
+        FROM market_pricing_snapshots
         WHERE game_id=ANY(%s) AND odds_snapshot_id=ANY(%s) AND analysis_as_of<=%s
           AND pricing_version=%s
           AND (prediction_id=ANY(%s) OR (prediction_id IS NULL AND game_id=ANY(%s)))
@@ -39,8 +46,8 @@ def load_relevant_pricings(cur, game_ids, odds, predictions, as_of):
 def load_sizing_references(cur, pricing_ids, risk_version, as_of):
     if not pricing_ids:
         return []
-    cur.execute("""SELECT DISTINCT ON (market_pricing_snapshot_id)
+    return read_unchanged(cur, ("sizing-refs", risk_version, tuple(sorted(pricing_ids))),
+        """SELECT DISTINCT ON (market_pricing_snapshot_id)
         id,market_pricing_snapshot_id,analysis_as_of FROM bet_sizing_snapshots
         WHERE market_pricing_snapshot_id=ANY(%s) AND risk_policy_version=%s AND analysis_as_of<=%s
         ORDER BY market_pricing_snapshot_id,analysis_as_of DESC,id DESC""", (pricing_ids, risk_version, as_of))
-    return cur.fetchall()

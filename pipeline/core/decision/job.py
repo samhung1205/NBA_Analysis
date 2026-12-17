@@ -198,9 +198,13 @@ def load_day_inputs(cur, day: date, now: datetime) -> dict[str, Any]:
     from ..pricing.queries import (load_latest_odds, load_predictions, load_relevant_pricings,
                                    load_sizing_references)
 
-    odds = load_latest_odds(cur, ids, now)
+    # Past games still need predictions for their summaries. Both the market
+    # selector and Taiwan availability check stop at tipoff, inclusive.
     preds = load_predictions(cur, ids, now)
-    pricing = load_relevant_pricings(cur, ids, odds, preds, now)
+    active = [g["id"] for g in games if (g["status"] or "scheduled") == "scheduled"
+              and ensure_utc(g["date_utc"]) > now]
+    odds = load_latest_odds(cur, active, now) if active else []
+    pricing = load_relevant_pricings(cur, active, odds, preds, now) if odds else []
     sizing = load_sizing_references(cur, [r["id"] for r in pricing if P.PRIMARY.matches(r)], P.RISK_POLICY.version, now)
     return {"games": games, "odds": odds, "preds": preds, "pricing": pricing, "sizing": sizing}
 

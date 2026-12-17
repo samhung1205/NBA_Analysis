@@ -64,6 +64,9 @@ def test_archive_keeps_live_references_and_round_trips(db, game, setup, tmp_path
         old_cache = load_recent(cur, NOW-timedelta(hours=1), NOW, tmp_path)
         names = ("injury_report_entries", "decision_snapshots", "decision_opportunities", "bet_sizing_snapshots", "bets")
         original = {name: _table(cur, name) for name in names}
+        pending = quota_archive.preview(cur, **cutoffs)
+        assert pending["decisions"] == pending["sizing"] == 0
+        cur.execute("UPDATE games SET status='final' WHERE id=%s", (game,))
         scope = quota_archive.preview(cur, **cutoffs)
         scope.pop("database_bytes")
         cur.execute(quota_archive._OLD_DECISIONS, (cutoffs["snapshots_before"],))
@@ -118,3 +121,52 @@ def test_verified_pack_and_corrupt_rollback(db):
             unpack_all(cur)
             cur.execute("SELECT * FROM cold_decisions")
             assert cur.fetchall() == expected
+
+
+def test_finished_day_keeps_both_api_and_confirmation_heads(db, game, setup):
+    _ready(db, game, setup)
+    uid = user(db)
+    account(db, uid)
+    run(db, uid=uid)
+    day = tpe_date(TIP)
+    with db.cursor() as cur:
+        cur.execute("UPDATE games SET status='final' WHERE id=%s", (game,))
+        cur.execute("SELECT id FROM decision_snapshots WHERE betting_day=%s", (day,))
+        first = cur.fetchone()["id"]
+        for key, minutes, confirmed in (("api", 3, 3), ("confirmed", 2, 4)):
+            cur.execute("""INSERT INTO decision_snapshots
+                SELECT (jsonb_populate_record(NULL::decision_snapshots,to_jsonb(s) || jsonb_build_object(
+                    'id',nextval('decision_snapshots_id_seq'),'input_fingerprint',%s::text,
+                    'as_of',as_of+interval '1 minute' * %s,
+                    'last_confirmed_at',last_confirmed_at+interval '1 minute' * %s))).*
+                FROM decision_snapshots s WHERE id=%s""", (key, minutes, confirmed, first))
+        cur.execute(quota_archive._OLD_DECISIONS, (day+timedelta(days=1),))
+        assert [r["id"] for r in cur.fetchall()] == [first]
+
+
+@pytest.mark.parametrize("size,schema,busy,wal,vacuums", [
+    (409999999, "public", False, 0, 0),
+    (430000000, "test_only", False, 0, 0),
+    (430000000, "public", True, 0, 0),
+    (430000000, "public", False, 1050000000, 0),
+    (430000000, "public", False, 100000000, 1),
+])
+def test_reclaim_guards_and_scope(monkeypatch, size, schema, busy, wal, vacuums):
+    from unittest.mock import MagicMock
+    import psycopg
+    from core.cold_packs import _reclaim_if_needed
+
+    source, maintenance = MagicMock(), MagicMock()
+    source.info = maintenance.info
+    source.execute.return_value.fetchone.return_value = {"n": size, "ns": schema, "db": "test"}
+    maintenance.execute.return_value.fetchone.side_effect = [
+        {"db": "test", "ns": "public"},
+        {"n": size, "busy": busy, "bytes": 30000000, "wal": wal},
+        {"n": size},
+    ]
+    connect = MagicMock()
+    connect.return_value.__enter__.return_value = maintenance
+    monkeypatch.setattr(psycopg, "connect", connect)
+    _reclaim_if_needed(source, MagicMock(), {"decision_opportunities"})
+    calls = [a.args[0] for a in maintenance.execute.call_args_list if a.args[0].startswith("VACUUM")]
+    assert calls == ["VACUUM (FULL, ANALYZE) decision_opportunities"] * vacuums
