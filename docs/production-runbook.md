@@ -333,3 +333,5 @@ Recent model evaluation: [2026-10-29 review](model-review-2026-10-29.md). The re
 以 Railway usage projects 和各服務 metrics 核對整個帳期。發布前 24 小時 NBA / Stocks 平均記憶體為 314.8 / 253.5 MB。首日需涵蓋賽後更新、報表、傷病及台彩同步，再查一週平均。檢查 parent_rss_mib、worker_failed、worker_timeout、來源心跳與台彩排隊狀態。若同步或報表異常，先核對任務是否已完成，依上方回滾程序退回 dda82ab，不重送已認領的台彩資料。
 
 本機啟動峰值 88 → 46 MiB（22 項排程）。離線 726 通過、1 略過，原有前端 Math.round 檢查失敗，前端未改。隔離 PostgreSQL 10 測試 22 通過，僅在暫存副本將 EXECUTE FUNCTION 換成 PROCEDURE、移除顯式 AS MATERIALIZED 的 MATERIALIZED 及不支援的 view security_invoker 設定。此測試涵蓋排程派工、台彩匯入與報表，不涵蓋正式版 PG 權限驗證。
+
+首輪部署發現 ConnectionPool.__del__ 的 cannot join current thread 訊息。多個工作同步啟動時，使用同一把鎖保護行程內的連線池初始化，避免重複建立，查詢本身仍可並行。六執行緒競爭測試與排程測試共 45 項通過，隔離 DB 22 項通過。部署後檢查啟動日誌是否再出現該訊息。

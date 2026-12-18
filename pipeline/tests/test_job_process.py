@@ -262,3 +262,29 @@ def test_monitor_isolated_when_enabled(monkeypatch):
     monkeypatch.setenv("MODEL_MONITOR_ENABLED", "true")
     observability.scheduled()
     assert calls == ["monitor"]
+
+
+def test_simultaneous_startup_jobs_share_one_pool(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    import time
+    from core import db
+
+    start = Barrier(6)
+    created = []
+
+    def make_pool(*args, **kwargs):
+        pool = object()
+        created.append(pool)
+        time.sleep(0.05)
+        return pool
+
+    def get(_):
+        start.wait(timeout=5)
+        return db.get_pool()
+
+    monkeypatch.setattr(db, "_pool", None)
+    monkeypatch.setattr(db, "ConnectionPool", make_pool)
+    with ThreadPoolExecutor(max_workers=6) as executor:
+        pools = list(executor.map(get, range(6)))
+    assert len(created) == 1 and all(pool is created[0] for pool in pools)

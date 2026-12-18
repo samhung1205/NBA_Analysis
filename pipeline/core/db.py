@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+from threading import Lock
 from contextlib import contextmanager
 from typing import Any, Iterator
 
@@ -22,17 +23,20 @@ from .config import settings
 log = logging.getLogger(__name__)
 
 _pool: ConnectionPool | None = None
+_pool_lock = Lock()
 
 
 def get_pool() -> ConnectionPool:
     global _pool
-    if _pool is None:
-        _pool = ConnectionPool(
-            settings.database_url,
-            min_size=1,
-            max_size=int(os.environ.get("PG_POOL_MAX", "4")),   # Supabase session pooler 全站共用 15 條連線
-            kwargs={"row_factory": dict_row, "autocommit": True},
-        )
+    # Concurrent startup jobs must share one pool, including during construction.
+    with _pool_lock:
+        if _pool is None:
+            _pool = ConnectionPool(
+                settings.database_url,
+                min_size=1,
+                max_size=int(os.environ.get("PG_POOL_MAX", "4")),   # Supabase session pooler 全站共用 15 條連線
+                kwargs={"row_factory": dict_row, "autocommit": True},
+            )
     return _pool
 
 
