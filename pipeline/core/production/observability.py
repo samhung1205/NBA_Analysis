@@ -31,4 +31,7 @@ def materialize():
 def scheduled():
     if os.getenv("MODEL_MONITOR_ENABLED", "true").lower() not in ("1", "true"):
         return {"status": "DISABLED"}
+    from .. import job_process
+    if job_process.scheduler_parent:
+        return job_process.run_isolated("monitor")
     return materialize()

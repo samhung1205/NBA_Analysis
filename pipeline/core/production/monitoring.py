@@ -5,8 +5,6 @@ from collections import Counter, defaultdict
 from datetime import timedelta
 import math
 
-import numpy as np
-
 from ..timeutil import ET, ensure_utc, parse_utc
 from . import spec
 
@@ -90,6 +88,8 @@ def _day_bootstrap_ci(values, days):
         groups[day].append(v)
     if len(groups) < 2:
         return None
+    import numpy as np
+
     sums = np.array([sum(v) for _, v in sorted(groups.items())])
     counts = np.array([len(v) for _, v in sorted(groups.items())])
     indices = np.random.default_rng(20261029).integers(0, len(groups), (2000, len(groups)))
@@ -101,6 +101,8 @@ def _win_metrics(rows):
     pairs = [(g, p) for g, p in rows if _finite(p.get("home_win_prob")) and 0 < p["home_win_prob"] < 1]
     if not pairs:
         return {"n": 0}
+    import numpy as np
+
     prob = np.array([p["home_win_prob"] for g, p in pairs])
     y = np.array([g["home_pts"] > g["away_pts"] for g, p in pairs], dtype=float)
     hits = int(((prob >= .5) == y).sum())
@@ -142,6 +144,8 @@ def _regression_metrics(rows, target):
                 covered[level].append(interval[0] <= actual <= interval[1])
     if not values:
         return {"n": 0}
+    import numpy as np
+
     residual = np.array(values)
     return {"n": len(values), "mae": float(np.abs(residual).mean()),
             "rmse": float(np.sqrt((residual ** 2).mean())), "bias_actual_minus_prediction": float(residual.mean()),

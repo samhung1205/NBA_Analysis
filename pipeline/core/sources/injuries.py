@@ -24,7 +24,6 @@ import unicodedata
 from datetime import datetime, timedelta
 from typing import Callable, Iterator
 
-import pandas as pd
 
 from ..timeutil import et_naive_to_utc, ensure_utc, to_et_naive
 
@@ -65,7 +64,7 @@ def fetch_injury_report(ts_et: datetime) -> list[dict]:
     """ts_et：美東 naive datetime。回傳 [{game_date, matchup, team, player_name, status, reason}]"""
     from nbainjuries import injury
 
-    df: pd.DataFrame = injury.get_reportdata(ts_et, return_df=True)
+    df = injury.get_reportdata(ts_et, return_df=True)
     if df is None or df.empty:
         return []
     out = []

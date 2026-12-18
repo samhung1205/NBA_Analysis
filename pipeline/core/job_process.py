@@ -22,6 +22,12 @@ from .production.predict import HEARTBEAT as PREDICTION_HEARTBEAT
 log = logging.getLogger(__name__)
 PIPELINE_DIR = Path(__file__).resolve().parents[1]
 JOBS = {
+    "monitor": ("core.production.observability", "scheduled", 1500,
+                dict(source_key="model_monitor", display_name="模型前瞻績效", category="model",
+                     expected_interval_min=30)),
+    "browser_sync": ("core.odds.browser_sync", "browser_sync_job", 900,
+                     dict(source_key="browser_sync", display_name="Chrome 盤口匯入處理器",
+                          category="odds", expected_interval_min=1)),
     "pricing": ("core.pricing.job", "pricing_job", 240,
                 dict(source_key="market_pricing", display_name="盤口定價（D.2 去水 / edge / EV）",
                      category="model", expected_interval_min=5)),
@@ -171,7 +177,7 @@ def main(argv=None) -> int:
             if payload["now"] is None:
                 raise ValueError("prediction worker requires a timestamp")
         elif payload != {}:
-            raise ValueError("retrain worker takes no arguments")
+            raise ValueError("worker takes no arguments")
         module, function, _, _ = JOBS[args.job]
         result = getattr(importlib.import_module(module), function)(**payload)
         if args.job == "pricing" and result.errors:

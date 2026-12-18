@@ -25,8 +25,6 @@ from collections import Counter
 from datetime import date, timedelta
 from typing import Any, Iterable
 
-import numpy as np
-
 from . import settlement
 from .engine import NO_BET, DayLedger, GameDecision, Wager
 
@@ -144,6 +142,8 @@ def day_block_bootstrap(days: list[DayLedger], decisions: list[GameDecision], *,
     if len(keys) < min_days:
         out["status"] = "insufficient_sample"
         return out
+    import numpy as np
+
     profit = np.array([math.fsum(w.profit_units for w in by_day[k]) for k in keys])
     stake = np.array([math.fsum(w.stake_units for w in by_day[k]) for k in keys])
     ret = profit / np.array([start_of[k] for k in keys])

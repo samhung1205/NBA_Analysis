@@ -174,13 +174,13 @@ assert len(s.get_jobs()) == len({j.id for j in s.get_jobs()}) >= 21
 assert 'nbainjuries' not in sys.modules and 'jpype' not in sys.modules
 assert 'core.production.retrain' not in sys.modules
 assert 'core.production.inference' not in sys.modules
-assert 'sklearn' not in sys.modules
+assert not {'numpy', 'pandas', 'sklearn'} & sys.modules.keys()
 """
     env = {**os.environ, "DATABASE_URL": "postgresql://invalid:invalid@127.0.0.1:1/none", "PYTHON_DOTENV_DISABLED": "1"}
     subprocess.run([sys.executable, "-c", code], cwd=worker.PIPELINE_DIR, env=env, check=True, timeout=30)
 
 
-@pytest.mark.parametrize("name", ["pricing", "paper", "shadow", "alerts"])
+@pytest.mark.parametrize("name", ["pricing", "paper", "shadow", "alerts", "monitor", "browser_sync"])
 def test_light_scheduler_dispatch(monkeypatch, name):
     calls = []
     payload = {"now": "2026-12-15T02:15:00Z"} if name in ("pricing", "paper") else {}
@@ -201,3 +201,64 @@ def test_failed_pricing_keeps_specific_heartbeat_and_retries(monkeypatch):
     monkeypatch.setattr(worker, "resident_mib", lambda: 0)
     monkeypatch.setattr(worker, "_record_failure", lambda *args: pytest.fail("overwrote pricing error"))
     assert worker.run_isolated("pricing", now="2026-12-15T02:15:00Z") is False
+
+
+def _stats_fixture(dates):
+    from nba_api.stats.endpoints import scoreboardv3
+    return os.getpid(), dates
+
+
+def test_stats_endpoint_is_disposable(monkeypatch):
+    from core.jobs.games_sync import _stats_call
+    from core.sources import nba_stats
+    import pickle
+
+    monkeypatch.setattr(worker, 'scheduler_parent', True)
+    dates = [datetime(2026, 12, 18, tzinfo=UTC).date()]
+    pid, result = _stats_call(_stats_fixture, dates)
+    assert pid != os.getpid() and result == dates
+    for fetch in (nba_stats.fetch_box_advanced, nba_stats.fetch_box_traditional, nba_stats.fetch_games_for_et_dates):
+        assert pickle.loads(pickle.dumps(fetch)) is fetch
+
+
+@pytest.mark.parametrize("queued", [True, False])
+def test_browser_probe_releases_before_dispatch(monkeypatch, queued):
+    from core import db
+    from core.odds import browser_sync as sync
+
+    events = []
+
+    class Cursor:
+        connection = None
+
+        def execute(self, sql, *args):
+            events.append(sql)
+
+        def fetchone(self):
+            if events[-1].startswith("SELECT 1 "):
+                return {"one": 1} if queued else None
+            return {"ok": True}
+
+    cur = Cursor()
+    monkeypatch.setenv("TWSPORT_SYNC_ENABLED", "true")
+    monkeypatch.setattr(worker, "scheduler_parent", True)
+    monkeypatch.setattr(worker, "run_isolated", events.append)
+    monkeypatch.setattr(db, "cursor", lambda: nullcontext(cur))
+    monkeypatch.setattr(db, "heartbeat", lambda *a, **kw: events.append(kw["status"]))
+    monkeypatch.setattr(sync._ConnectionDb, "cursor", lambda self: nullcontext(cur))
+    sync.browser_sync_job()
+    assert "ok" in events and not any("SELECT *" in s for s in events)
+    assert "pg_advisory_unlock" in events[-2 if queued else -1]
+    assert ("browser_sync" in events) == queued
+
+
+def test_monitor_isolated_when_enabled(monkeypatch):
+    from core.production import observability
+    monkeypatch.setattr(worker, "scheduler_parent", True)
+    calls = []
+    monkeypatch.setattr(worker, "run_isolated", calls.append)
+    monkeypatch.setenv("MODEL_MONITOR_ENABLED", "false")
+    assert observability.scheduled() == {"status": "DISABLED"}
+    monkeypatch.setenv("MODEL_MONITOR_ENABLED", "true")
+    observability.scheduled()
+    assert calls == ["monitor"]

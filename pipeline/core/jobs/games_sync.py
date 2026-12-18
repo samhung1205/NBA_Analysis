@@ -43,6 +43,20 @@ class SyncReport:
 # 賽程 / 比分                                                           #
 # ------------------------------------------------------------------ #
 
+def _stats_call(fetch, argument):
+    """Keep retry and parsing together, but keep fallback state in the scheduler."""
+    from .. import job_process
+
+    if not job_process.scheduler_parent:
+        return fetch(argument)
+    # Only nba_api endpoints import pandas. Spawn without inheriting DB sockets.
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    with ProcessPoolExecutor(max_workers=1, mp_context=get_context("spawn")) as pool:
+        return pool.submit(fetch, argument).result()
+
+
 def _schedule_chain(start_utc: datetime, end_utc: datetime):
     dates = et_dates_between(start_utc, end_utc)
 
@@ -51,7 +65,7 @@ def _schedule_chain(start_utc: datetime, end_utc: datetime):
 
     return [
         ("nba_cdn", lambda: nba_cdn.fetch_games_in_window(start_utc, end_utc)),
-        ("nba_api", windowed(nba_stats.fetch_games_for_et_dates)),
+        ("nba_api", windowed(lambda days: _stats_call(nba_stats.fetch_games_for_et_dates, days))),
         ("espn", windowed(espn.fetch_games_for_et_dates)),
     ]
 
@@ -173,7 +187,7 @@ def _sync_box_scores(start_utc: datetime, end_utc: datetime, report: SyncReport)
             try:
                 res = fetch_with_fallback("box_basic", [
                     ("nba_cdn", lambda: nba_cdn.fetch_box_basic(gid)),
-                    ("nba_api", lambda: nba_stats.fetch_box_traditional(gid)),
+                    ("nba_api", lambda: _stats_call(nba_stats.fetch_box_traditional, gid)),
                 ])
                 last_basic = res.attempts
                 with transaction() as cur:
@@ -185,7 +199,7 @@ def _sync_box_scores(start_utc: datetime, end_utc: datetime, report: SyncReport)
                 continue  # 沒有基本數據就不必抓進階
         if game["needs_advanced"]:
             try:
-                res = fetch_with_fallback("box_advanced", [("nba_api", lambda: nba_stats.fetch_box_advanced(gid))])
+                res = fetch_with_fallback("box_advanced", [("nba_api", lambda: _stats_call(nba_stats.fetch_box_advanced, gid))])
                 last_adv = res.attempts
                 with cursor() as cur:
                     _store_advanced(cur, game, res.data)

@@ -7,6 +7,9 @@ RUN apt-get update \
 
 WORKDIR /app
 
+# Bound glibc heap arenas across scheduler threads.
+ENV MALLOC_ARENA_MAX=2
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 

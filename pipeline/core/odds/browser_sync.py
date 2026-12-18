@@ -222,8 +222,16 @@ def import_capture(job, *, now=None, db=None, run=None, refresh=None, clock=now_
 def browser_sync_job(*, db=None):
     if os.environ.get('TWSPORT_SYNC_ENABLED') != 'true':
         return
+    from .. import job_process
+    probe = db is None and job_process.scheduler_parent
     if db is None:
         from .. import db
+    if _poll(db, probe):
+        # Release both the advisory lock and connection before the worker claims.
+        return job_process.run_isolated("browser_sync")
+
+
+def _poll(db, probe):
     with db.cursor() as lock:
         lock.execute("SELECT to_regclass('browser_sync_jobs') IS NOT NULL AS ok")
         if not lock.fetchone()['ok']:
@@ -237,6 +245,9 @@ def browser_sync_job(*, db=None):
                 cur.execute("UPDATE browser_sync_jobs SET state='failed', payload=NULL, error_code='expired', finished_at=%s "
                             "WHERE state IN ('capturing','queued','running') AND expires_at < %s", (now_utc(), now_utc()))
                 db.heartbeat(cur, status='ok', records_updated=0, **HEARTBEAT)
+            if probe:
+                lock.execute("SELECT 1 FROM browser_sync_jobs WHERE state='queued' LIMIT 1")
+                return lock.fetchone() is not None
             with worker_db.transaction() as cur:
                 cur.execute("SELECT * FROM browser_sync_jobs WHERE state='queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED")
                 job = cur.fetchone()

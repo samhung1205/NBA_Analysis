@@ -325,3 +325,11 @@ Recent model evaluation: [2026-10-29 review](model-review-2026-10-29.md). The re
 ### Enabled: independent adaptive shadow / website model reports (2026-10-29)
 
 **0014 was applied at 17:25 TPE and the independent experiment activated at 17:28 TPE, with explicit user authorization.** The website and Railway deployment succeeded; both new heartbeats are healthy and the live performance page shows the experiment collecting. See [deployment evidence and frozen experiment rules](model-shadow-2026-10-29.md). Two independent jobs bring the total to 21: `model_shadow` (every minute at :20, enabled in production) and `model_monitor` (:14/:44). Production has `MODEL_SHADOW_ENABLED=true` and `MODEL_MONITOR_ENABLED=true`. Existing production inference, weekly retraining, pricing, sizing and actual bet settlement keep their current rules. Disable the shadow flag to stop collecting; retain its ledger. There is no automatic promotion.
+
+### 2026-12-18 Railway 記憶體節費與回滾
+
+排程註冊延後載入 pandas / NumPy。NBA Stats 的賽程備援與 box score 在獨立行程執行，保留主行程的來源斷路器、重試策略與 DB 寫入。模型報表每半小時由 monitor 子行程產生，沿用 volume 快取。台彩每 15 秒清理逾期任務並更新心跳，有 queued 才釋放鎖並派 browser_sync 子行程重新取鎖認領。兩項工作上限分別為 25、15 分鐘。容器使用 MALLOC_ARENA_MAX=2。沒有變更模型、計算公式、排程頻率或 schema。
+
+以 Railway usage projects 和各服務 metrics 核對整個帳期。發布前 24 小時 NBA / Stocks 平均記憶體為 314.8 / 253.5 MB。首日需涵蓋賽後更新、報表、傷病及台彩同步，再查一週平均。檢查 parent_rss_mib、worker_failed、worker_timeout、來源心跳與台彩排隊狀態。若同步或報表異常，先核對任務是否已完成，依上方回滾程序退回 dda82ab，不重送已認領的台彩資料。
+
+本機啟動峰值 88 → 46 MiB（22 項排程）。離線 726 通過、1 略過，原有前端 Math.round 檢查失敗，前端未改。隔離 PostgreSQL 10 測試 22 通過，僅在暫存副本將 EXECUTE FUNCTION 換成 PROCEDURE、移除顯式 AS MATERIALIZED 的 MATERIALIZED 及不支援的 view security_invoker 設定。此測試涵蓋排程派工、台彩匯入與報表，不涵蓋正式版 PG 權限驗證。

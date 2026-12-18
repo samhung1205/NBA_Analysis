@@ -288,3 +288,23 @@ def test_decision_retry_stops_at_processing_lease(monkeypatch):
     _,job=fixture();job['expires_at']=NOW+timedelta(seconds=1);summary={}
     assert not bs.refresh_decision(job,summary,db=None,clock=lambda:NOW,pause=lambda _:pytest.fail('must not sleep past lease'))
     assert summary['refresh']['decision']['attempts']==1
+
+@pytest.mark.db
+def test_scheduler_dispatch_browser_then_monitor(db, seeded, monkeypatch):
+    from core import job_process
+    from core.config import settings
+    from core.production import observability
+    j=setup_db_job(db, seeded)
+    with db.cursor() as cur:
+        cur.execute("SELECT current_schema() as s")
+        schema=cur.fetchone()["s"]
+    assert schema.startswith("c5a_test_")
+    monkeypatch.setenv("PGOPTIONS", f"-c search_path={schema}")
+    monkeypatch.setenv("DATABASE_URL", settings.database_url)
+    monkeypatch.setenv("TWSPORT_SYNC_ENABLED","true")
+    monkeypatch.setattr(job_process,"scheduler_parent",True)
+    bs.browser_sync_job()
+    with db.cursor() as cur:
+        cur.execute("SELECT state,payload FROM browser_sync_jobs WHERE id=%s",(j["id"],))
+        assert cur.fetchone()=={"state":"succeeded","payload":None}
+    observability.scheduled()
