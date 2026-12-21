@@ -379,18 +379,19 @@ body.theme-paper {
   text-align: left; cursor: pointer; box-sizing: border-box;
 }
 .gr-row {
-  display: grid; grid-template-columns: 56px minmax(330px, 1.5fr) minmax(90px, 1fr) 130px 236px 20px;
-  column-gap: 22px; align-items: center; min-height: 60px; padding: 8px 0; border-bottom: 1px solid var(--line);
+  /* 每欄只留內容需要的寬度，剩下的空間平均分給欄與欄之間 */
+  display: grid; grid-template-columns: 56px 332px minmax(90px, 160px) 122px 224px 20px;
+  justify-content: space-between; column-gap: 24px; align-items: center; min-height: 60px; padding: 8px 0; border-bottom: 1px solid var(--line);
 }
 button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gr-hd { cursor: default; font-size: 13px; color: var(--muted); padding: 0 0 8px; min-height: 0; border-bottom: 2px solid var(--ink); }
 .gr-hd-lean, .gr-hd-score { text-align: center; }
 .gr-hd-score { grid-column: 2 / 5; }
-.gr-hd-pick { text-align: right; }
 .gr-time { font-size: 22px; font-weight: 600; white-space: nowrap; }
-/* 客隊、比分、主隊各自成欄：隊名靠左，比分以冒號為中心左右對稱，標題列用同一組欄寬 */
-.gr-teams { display: grid; grid-template-columns: minmax(70px, 1fr) 62px 8px 62px minmax(70px, 1fr); gap: 0 8px; align-items: baseline; }
-.gr-teams > :last-child { padding-left: 24px; }
+/* 客隊、比分、主隊以冒號為中心左右對稱：客隊靠右、主隊靠左，兩隊離比分都是 20px，標題列用同一組欄寬 */
+.gr-teams { display: grid; grid-template-columns: 84px 62px 8px 62px 84px; gap: 0 8px; align-items: baseline; }
+.gr-teams > :first-child { padding-right: 12px; text-align: right; }
+.gr-teams > :last-child { padding-left: 12px; }
 .gr-hd .gr-teams { font-size: 13px; }
 .gr-name { font-size: 17px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gr-name.is-lead { font-weight: 900; }
@@ -402,9 +403,10 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gr-lean-axis { position: absolute; left: 50%; top: -5px; bottom: -5px; width: 1px; background: var(--ink); }
 .gr-lean-bar { position: absolute; top: 0; bottom: 0; background: var(--ink); }
 .gr-lean-bar.is-weak { background: var(--bar-weak); }
-.gr-fav { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 15px; white-space: nowrap; }
+.gr-fav { display: grid; grid-template-columns: 62px auto; justify-content: start; align-items: baseline; gap: 10px; font-size: 15px; white-space: nowrap; }
+.gr-fav > .gr-muted { grid-column: 1 / -1; }
 .gr-fav .p-num { font-size: 20px; font-weight: 700; }
-.gr-pick { text-align: right; font-size: 14px; }
+.gr-pick { font-size: 14px; }
 .gr-muted { color: var(--muted); }
 .gr-pick .x-pill { white-space: normal; }
 .gr-more { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
@@ -445,15 +447,18 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gr-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 32px; }
 .gr-notes { margin: 0; padding-left: 1.1em; list-style: disc; font-size: 14px; line-height: 1.7; color: var(--muted); flex: 1 1 340px; }
 
+@container (max-width: 1000px) {
+  .gr-row { grid-template-columns: 56px 332px minmax(90px, 160px) 122px 200px 20px; column-gap: 20px; }
+}
 @container (max-width: 940px) {
   .gr-hd { display: none; }
   .gr-row { grid-template-columns: 48px minmax(0, 1fr) auto 20px; column-gap: 12px; row-gap: 4px; padding: 12px 0; }
   .gr-row > .gr-time { grid-column: 1; grid-row: 1; font-size: 18px; }
-  .gr-row > .gr-teams { grid-column: 2; grid-row: 1; max-width: 420px; }
-  .gr-row > .gr-fav { grid-column: 3; grid-row: 1; min-width: 118px; }
+  .gr-row > .gr-teams { grid-column: 2; grid-row: 1; }
+  .gr-row > .gr-fav { grid-column: 3; grid-row: 1; min-width: 122px; }
   .gr-row > .gr-chev { grid-column: 4; grid-row: 1; }
   .gr-row > .gr-lean { display: none; }
-  .gr-row > .gr-pick { grid-column: 2 / 4; grid-row: 2; text-align: left; }
+  .gr-row > .gr-pick { grid-column: 2 / 4; grid-row: 2; padding-left: 92px; }
   .gr-pick .x-pill { margin-right: 8px; }
   .gr-pick .gr-more { display: inline; margin: 0; }
   .gr-head { grid-template-columns: 44px minmax(0, 1fr) 20px; column-gap: 8px; }
@@ -477,9 +482,11 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
   .gr-row .gr-num { grid-column: 2; grid-row: 1; font-size: 24px; line-height: 1.3; text-align: right; }
   .gr-row .gr-num-home { grid-row: 2; }
   .gr-row .gr-sep { display: none; }
+  .gr-row .gr-teams > :first-child { padding-right: 0; text-align: left; }
   .gr-row .gr-teams > :last-child { grid-column: 1; grid-row: 2; padding-left: 0; }
   .gr-row > .gr-time, .gr-row > .gr-chev { align-self: start; margin-top: 5px; }
-  .gr-row > .gr-fav { min-width: 0; flex-direction: column; align-items: flex-end; gap: 0; line-height: 1.3; }
+  .gr-row > .gr-fav { display: flex; min-width: 0; flex-direction: column; align-items: flex-end; gap: 0; line-height: 1.3; }
+  .gr-row > .gr-pick { padding-left: 0; }
   .gr-pick .gr-more { white-space: nowrap; display: inline-block; }
 }
 

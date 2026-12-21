@@ -290,7 +290,7 @@
       return `<article class="gr${open ? ' is-open' : ''}" data-game-id="${g.id}">${open ? openRow(g) : collapsedRow(g, showTime)}</article>`;
     }).join('');
     const header = list.length && !isOpen(list[0])
-      ? `<div class="gr-row gr-hd" aria-hidden="true"><span>時間</span><span class="gr-teams"><span>客隊</span><span class="gr-hd-score">預測比分</span><span>主隊</span></span><span class="gr-hd-lean">勝率偏向哪一邊</span><span>模型看好</span><span class="gr-hd-pick">台彩過線選項</span><span></span></div>`
+      ? `<div class="gr-row gr-hd" aria-hidden="true"><span>時間</span><span class="gr-teams"><span>客隊</span><span class="gr-hd-score">預測比分</span><span>主隊</span></span><span class="gr-hd-lean">勝率偏向哪一邊</span><span>模型看好</span><span>台彩過線選項</span><span></span></div>`
       : '';
     listEl.innerHTML = header + rows;
     if (focusId != null) listEl.querySelector(`[data-toggle="${CSS.escape(String(focusId))}"]`)?.focus();
