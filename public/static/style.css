@@ -380,7 +380,7 @@ body.theme-paper {
 }
 .gr-row {
   /* 每欄只留內容需要的寬度，剩下的空間平均分給欄與欄之間 */
-  display: grid; grid-template-columns: 56px 332px minmax(90px, 160px) 122px 224px 20px;
+  display: grid; grid-template-columns: 56px 332px minmax(90px, 160px) 122px 290px;
   justify-content: space-between; column-gap: 24px; align-items: center; min-height: 60px; padding: 8px 0; border-bottom: 1px solid var(--line);
 }
 button.gr-row:hover, .gr-head:hover { background: var(--selected); }
@@ -406,12 +406,15 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gr-fav { display: grid; grid-template-columns: 62px auto; justify-content: start; align-items: baseline; gap: 10px; font-size: 15px; white-space: nowrap; }
 .gr-fav > .gr-muted { grid-column: 1 / -1; }
 .gr-fav .p-num { font-size: 20px; font-weight: 700; }
-.gr-pick { font-size: 14px; }
+/* 過線選項與箭頭共用最後一欄，靠右並固定離箭頭 16px；290px 放得下最長的選項（上半場讓分 塞爾提克 −10.5） */
+.gr-pick { grid-column: 5; grid-row: 1; padding-right: 36px; text-align: right; font-size: 14px; }
+.gr-hd .gr-pick { font-size: 13px; }
 .gr-muted { color: var(--muted); }
 .gr-pick .x-pill { white-space: normal; }
 .gr-more { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
 .gr-stale { color: var(--alert); font-weight: 700; }
 .gr-chev { justify-self: end; color: var(--ink); }
+.gr-row > .gr-chev { grid-column: 5; grid-row: 1; }
 
 .gr-head {
   display: grid; grid-template-columns: 64px minmax(0, 1fr) 24px; column-gap: 24px; align-items: center;
@@ -448,7 +451,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gr-notes { margin: 0; padding-left: 1.1em; list-style: disc; font-size: 14px; line-height: 1.7; color: var(--muted); flex: 1 1 340px; }
 
 @container (max-width: 1000px) {
-  .gr-row { grid-template-columns: 56px 332px minmax(90px, 160px) 122px 200px 20px; column-gap: 20px; }
+  .gr-row { column-gap: 12px; }
 }
 @container (max-width: 940px) {
   .gr-hd { display: none; }
@@ -458,7 +461,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
   .gr-row > .gr-fav { grid-column: 3; grid-row: 1; min-width: 122px; }
   .gr-row > .gr-chev { grid-column: 4; grid-row: 1; }
   .gr-row > .gr-lean { display: none; }
-  .gr-row > .gr-pick { grid-column: 2 / 4; grid-row: 2; padding-left: 92px; }
+  .gr-row > .gr-pick { grid-column: 2 / 4; grid-row: 2; padding: 0 0 0 92px; text-align: left; }
   .gr-pick .x-pill { margin-right: 8px; }
   .gr-pick .gr-more { display: inline; margin: 0; }
   .gr-head { grid-template-columns: 44px minmax(0, 1fr) 20px; column-gap: 8px; }
