@@ -60,6 +60,7 @@ curl -4 -m 15 -w "%{time_connect} %{time_appconnect} %{time_starttransfer}\n" -o
 - timestamp 是**美東當地 naive 時間**（非 UTC）。
 - 2025-12-22 起為 15 分鐘一份報告。
 - 球員名稱格式為 `Last, First`。
+- 不要用套件的 `get_reportdata()` 取原因：它不看座標，會把相鄰球員的換行原因併在一起。解析改在 `core/sources/injuries.py` 依行距分組，見 [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md)。
 
 ## 9. macOS 跑 XGBoost 需要 OpenMP
 
