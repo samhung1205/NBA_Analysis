@@ -759,8 +759,12 @@ const NBA = {
   /** 金額：台幣寫「N 元」，其他幣別沿用 money */
   yuan(v, cur = 'TWD') {
     if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '—';
-    const n = Math.round(Number(v));
-    return !cur || cur === 'TWD' ? `${n.toLocaleString('en-US')} 元` : this.money(n, cur);
+    return !cur || cur === 'TWD' ? `${this.wholeAmount(v)} 元` : this.money(Math.round(Number(v)), cur);
+  },
+  /** 只給顯示用的整數金額，不帶單位；沒有值時是「—」。不可拿來計算或比較額度 */
+  wholeAmount(v) {
+    if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '—';
+    return Math.round(Number(v)).toLocaleString('en-US');
   },
   /** 選項的盤口過舊（決策中心看 decision_status） */
   isStaleOpp(o) {
@@ -806,10 +810,11 @@ const NBA = {
     }
     const open = rows.filter(({ o }) => o.status_group === 'actionable' || o.status_group === 'review');
     if (open.length) {
-      const amounts = open.map(({ o }) => (o.capacity_valid && o.suggested_stake_amount != null ? Math.round(Number(o.suggested_stake_amount)) : null));
-      const same = amounts.every((v) => v !== null && v === amounts[0]);
+      // 比的是畫面上的字：顯示出來相同才合成一句
+      const shown = open.map(({ o }) => (o.capacity_valid ? this.wholeAmount(o.suggested_stake_amount) : '—'));
+      const same = shown.every((t) => t !== '—' && t === shown[0]);
       const cur = b.bankroll?.currency || 'TWD';
-      const post = same ? `，${open.length > 1 ? '各自' : ''}最多 ${this.yuan(amounts[0], cur)}` : '';
+      const post = same ? `，${open.length > 1 ? '各自' : ''}最多 ${this.yuan(open[0].o.suggested_stake_amount, cur)}` : '';
       return out('open', 'sync', '', '', `${open.length} 個過線選項`, post);
     }
     return out('none', 'sync', `${dayWord}沒有過線選項`);

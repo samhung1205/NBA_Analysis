@@ -106,7 +106,7 @@
     const share = Number.isFinite(used) && cap > 0 ? Math.min(1, Math.max(0, used / cap)) : 0;
     summaryEl.innerHTML = `
       <h2 class="lg-cap-label">可用資金</h2>
-      <p class="lg-cap-big"><span class="lg-cap-num p-num">${num(s.available_bankroll) ? Math.round(s.available_bankroll).toLocaleString('en-US') : '—'}</span> <span class="lg-cap-unit">${cur() === 'TWD' ? '元' : esc(cur())}</span></p>
+      <p class="lg-cap-big"><span class="lg-cap-num p-num">${NBA.wholeAmount(s.available_bankroll)}</span> <span class="lg-cap-unit">${cur() === 'TWD' ? '元' : esc(cur())}</span></p>
       <div class="dc-meter" role="img" aria-label="${esc(`這個投注日已用 ${NBA.pct(used, 2)}，上限 ${NBA.pct(cap, 0)}`)}"><span style="width:${(share * 100).toFixed(1)}%"></span></div>
       <div class="dc-cap-foot"><span>${esc(!bankroll.summary_betting_day || bankroll.summary_betting_day === NBA.tpeDateStr(0) ? '今日' : md(bankroll.summary_betting_day) + ' ')}已用 ${NBA.pct(used, 2)}，額度剩 ${esc(yuan(s.remaining_risk_budget_amount))}</span><span>未結算 ${esc(yuan(s.committed_open_stake))}</span></div>`;
   }
@@ -198,7 +198,7 @@
         <span class="lg-pick-sub">${esc(NBA.COMPLIANCE_TEXT[comp] || comp || '—')}${esc(ref)}${b.settlement_source === 'manual' ? '，手動結算' : ''}</span>
       </th>
       <td class="t-num" data-label="賠率">${NBA.odds(b.odds)}</td>
-      <td class="t-num" data-label="金額">${esc(num(b.stake) ? Math.round(b.stake).toLocaleString('en-US') : '—')}</td>
+      <td class="t-num" data-label="金額">${esc(NBA.wholeAmount(b.stake))}</td>
       <td class="t-num lg-pnl" data-label="損益">${pnl == null ? '—' : esc(NBA.signedInt(pnl))}</td>
       <td class="lg-c-result${b.result === 'win' && active ? ' is-win' : ''}" data-label="結果">${esc(result)}</td>
       <td class="lg-c-act"${active ? '' : ' data-label="原因"'}>${actions}</td>
@@ -519,7 +519,7 @@
           <caption class="sr-only">資金異動紀錄，只能新增，供稽核</caption>
           <thead><tr><th scope="col">#</th><th scope="col">時間</th><th scope="col">類型</th><th scope="col" class="t-num">金額</th><th scope="col">關聯</th><th scope="col">原因</th><th scope="col">來源</th></tr></thead>
           <tbody>${ls.map((e) => `<tr><td class="p-num">${e.id}</td><td>${esc(NBA.tpe(e.recorded_at))}</td><th scope="row">${esc(TYPE[e.entry_type] || e.entry_type)}</th>
-            <td class="t-num">${e.amount == null ? '沖銷原筆' : esc(Math.round(e.amount).toLocaleString('en-US'))}</td>
+            <td class="t-num">${e.amount == null ? '沖銷原筆' : esc(NBA.wholeAmount(e.amount))}</td>
             <td>${e.bet_id ? `注單 #${e.bet_id}` : ''}${e.reverses_entry_id ? `沖銷 #${e.reverses_entry_id}` : ''}</td>
             <td class="t-wrap lg-reason">${esc(e.reason || '')}</td><td>${esc(who[e.recorded_by] || e.recorded_by)}</td></tr>`).join('')}</tbody>
         </table></div>

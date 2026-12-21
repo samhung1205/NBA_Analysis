@@ -266,6 +266,11 @@ test('資料新鮮度：固定四項，其他來源異常才加列，個人資�
   deq(NBA.freshnessComponents(h).map((x) => x.key), ['taiwan_odds', 'predictions', 'injuries', 'schedule', 'odds_api'])
   assert.equal(NBA.yuan(1999.9999), '2,000 元')
   assert.equal(NBA.yuan(null), '—')
+  assert.equal(NBA.yuan(1999.6, 'USD'), '2,000 USD')
+  assert.equal(NBA.wholeAmount(1999.6), '2,000')
+  assert.equal(NBA.wholeAmount('97000.4'), '97,000')
+  assert.equal(NBA.wholeAmount(0), '0')
+  for (const v of [null, undefined, '', 'x', Infinity]) assert.equal(NBA.wholeAmount(v), '—')
 })
 
 console.log('\n▌模型戰績（SPEC §8）')

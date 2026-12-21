@@ -645,7 +645,7 @@
 | Python `not db` | 746 通過、**1 失敗** |
 | Python `db` | 沒有跑（這次沒有改 Python 或 schema） |
 
-失敗的是 `test_no_exposure_capacity_or_bankroll_math_in_typescript_or_frontend`。同一個測試在改動前的 `15c66d6` 也失敗，抓到的是相同三行：`common.js` 決策大標、`decision.js` 額度、`ledger.js` 可用資金，都是顯示金額時的 `Math.round`，沒有另外計算額度。這次沒有改，列入下方待修。
+失敗的是 `test_no_exposure_capacity_or_bankroll_math_in_typescript_or_frontend`。同一個測試在改動前的 `15c66d6` 也失敗，抓到的是相同三行：`common.js` 決策大標、`decision.js` 額度、`ledger.js` 可用資金，都是顯示金額時的 `Math.round`，沒有另外計算額度。已於 2026-12-22 修正，見下方。
 
 瀏覽器檢查（Chromium，隔離 D1，模擬裝置深淺色）：
 
@@ -660,6 +660,9 @@
 - Safari、iPhone 和 Android 實機、實際印出的紙本或 PDF、正式站資料。
 - 500 頁沒有實際觸發，只確認它和 404 共用同一個頁面函式。
 
-### 待修
+### 前端金額測試修正（2026-12-22）
 
-- 上面那 1 項 Python 測試：要決定改測試規則（允許只用於顯示的四捨五入），或把三處改用共用的金額格式化函式。
+- 新增 `NBA.wholeAmount`，只負責把金額四捨五入成整數顯示，`NBA.yuan` 也改用它。原本被抓到的三處，加上帳本注單金額和資金異動金額，都改呼叫這個函式。
+- 沒有改測試規則，也沒有改任何額度計算；畫面顯示的數字不變。決策大標改成比較顯示出來的金額，相同才寫「最多 N 元」。
+- 重跑結果：`npm run build` 通過，離線 7 組全部通過，`test:api` 167／167（全新的隔離 D1），Python `not db` 747 項全部通過。`db` 測試沒有跑。
+- 隔離站確認決策中心額度、大標金額，帳本可用資金、注單和資金異動金額顯示正常，沒有頁面錯誤。

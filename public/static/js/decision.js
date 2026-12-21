@@ -175,7 +175,7 @@
     let sub;
     if (b.configured === false) { big = '—'; sub = '尚未設定資金，<a href="/ledger">前往我的帳本</a>'; }
     else if (!valid) { big = '—'; sub = '重新計算中，更新前不顯示'; }
-    else { big = e.remaining_day_amount == null ? '—' : Math.round(Number(e.remaining_day_amount)).toLocaleString('en-US'); sub = `元，可用資金 ${esc(yuan(b.available_bankroll))}`; }
+    else { big = NBA.wholeAmount(e.remaining_day_amount); sub = `元，可用資金 ${esc(yuan(b.available_bankroll))}`; }
     const used = Number(e.day_cap_used_share);
     const meter = e.day_fraction != null ? `
       <div class="dc-meter" role="img" aria-label="${esc(`這個投注日已用 ${pct(e.day_fraction)}，上限 ${pct(e.max_day_fraction, 0)}${valid ? '' : '（上次計算）'}`)}">
