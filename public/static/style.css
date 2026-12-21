@@ -689,6 +689,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .dc-hero-main .p-h1 { font-size: clamp(28px, 3.4vw, 44px); line-height: 1.2; word-break: keep-all; overflow-wrap: anywhere; }
 .dc-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .dc-cta:empty { display: none; }
+.gp-login { margin: 0 0 24px; }
 #decision-cta-extra:empty { display: none; }
 .dc-cta .p-btn-primary, .dc-cta .p-btn { min-height: 48px; padding: 0 24px; font-size: 16px; }
 .dc-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 700; }

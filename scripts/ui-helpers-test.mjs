@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 
 const src = await readFile(new URL('../public/static/js/common.js', import.meta.url), 'utf8')
-const ctx = { window: {}, document: { addEventListener() {} }, location: { origin: 'http://x', pathname: '/', search: '' }, console, URL }
+const ctx = { window: {}, document: { addEventListener() {} }, location: { origin: 'http://x', pathname: '/', search: '' }, console, URL, URLSearchParams }
 vm.createContext(ctx)
 vm.runInContext(src, ctx)
 const NBA = ctx.window.NBA
@@ -527,6 +527,13 @@ test('防閃白程式：只接受 light / dark，其他值與封鎖 localStorage
   const auto = { light: '(prefers-color-scheme: light)', dark: '(prefers-color-scheme: dark)' }
   deq(run(() => null), auto); deq(run(() => 'sepia'), auto)
   deq(run(() => { throw new Error('SecurityError') }), auto)
+})
+
+test('前往登入的網址會帶回原頁、篩選和日期，且通過站內路徑檢查', () => {
+  const back = (href) => NBA.safeNext(new URL(href, 'https://x.test').searchParams.get('next'), 'https://x.test')
+  assert.equal(back(NBA.loginHref('/')), '/')
+  assert.equal(back(NBA.loginHref('/', '?date=2026-12-20&cat=cross', '2026-12-23')), '/?date=2026-12-23&cat=cross')
+  assert.equal(back(NBA.loginHref('/games/12', '')), '/games/12')
 })
 
 console.log(`\n${passed} passed`)

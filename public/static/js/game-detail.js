@@ -611,6 +611,13 @@
       render(merge(await NBA.get(`/api/games/${gameId}`)));
     } catch (e) {
       root.removeAttribute('aria-busy');
+      if (e.status === 401) {
+        root.innerHTML = `<p class="gd-meta"><a href="/">回今日賽事</a></p>
+          <div class="lg-gate"><h1 class="p-h1">登入後才能看這場比賽</h1>
+          <p class="p-lede">賽事預測和台彩盤口只給登入的使用者看。</p>
+          <a class="p-btn-primary" href="${esc(NBA.loginHref(location.pathname, location.search))}">前往登入</a></div>`;
+        return;
+      }
       root.innerHTML = `<p class="gd-meta"><a href="/">回今日賽事</a></p>
         <h1 class="p-h1">讀不到這場比賽</h1>
         <div class="p-error" role="alert">

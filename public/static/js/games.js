@@ -29,6 +29,7 @@
   const state = {
     date: null,
     games: [],
+    ready: false, // 這一天的賽事已讀到；沒讀到時日期鈕不寫場數
     cat: CATS.some(([k]) => k === params.get('cat')) ? params.get('cat') : 'all',
     sort: SORTS.some(([k]) => k === params.get('sort')) ? params.get('sort') : 'time',
     open: new Map(), // game id → 使用者手動展開 / 收合；同一天重新載入時保留
@@ -57,7 +58,7 @@
       const d = NBA.tpeDateStr(Number(t.dataset.dayTab));
       const on = d === state.date;
       const word = ['今天', '明天', '後天'][Number(t.dataset.dayTab)];
-      const count = on && state.games ? `<span class="gp-day-n">${state.games.length} 場</span>` : '';
+      const count = on && state.ready ? `<span class="gp-day-n">${state.games.length} 場</span>` : '';
       t.innerHTML = `${word} <span class="p-num">${md(d)}</span>${count}`;
       t.setAttribute('aria-pressed', String(on));
     });
@@ -317,6 +318,7 @@
   function showLoading(date) {
     state.date = date;
     state.games = [];
+    state.ready = false;
     syncDate();
     headlineEl.textContent = `${dayWord(date)}的賽事`;
     ledeEl.textContent = '讀取中…';
@@ -324,7 +326,17 @@
     listEl.innerHTML = '<div class="p-placeholder" aria-hidden="true"><span></span><span></span><span></span></div>';
   }
 
+  function showLogin(date) {
+    // 沒指定日期就維持不帶日期，登入後才會照「今天沒比賽改看明天」的規則
+    const keepDate = date !== NBA.tpeDateStr(0) || new URLSearchParams(location.search).has('date');
+    headlineEl.textContent = '登入後才能看今日賽事';
+    ledeEl.textContent = '賽事預測和台彩盤口只給登入的使用者看。';
+    toolbarEl.hidden = true;
+    listEl.innerHTML = `<a class="p-btn-primary gp-login" href="${esc(NBA.loginHref(location.pathname, location.search, keepDate ? date : null))}">前往登入</a>`;
+  }
+
   function showError(date, e) {
+    if (e.status === 401) { showLogin(date); return; }
     headlineEl.textContent = '讀不到賽事資料';
     ledeEl.textContent = '';
     toolbarEl.hidden = true;
@@ -344,6 +356,7 @@
       const list = games || await fetchGames(date);
       if (seq !== state.loadSeq) return;
       state.games = list;
+      state.ready = true;
       state.loaded = true;
       render();
     } catch (e) {

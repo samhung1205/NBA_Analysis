@@ -766,6 +766,13 @@ const NBA = {
     if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '—';
     return Math.round(Number(v)).toLocaleString('en-US');
   },
+  /** 前往登入的網址；date 有值時，登入後回到同一頁的那一天 */
+  loginHref(path, search = '', date = null) {
+    const q = new URLSearchParams(search);
+    if (date) q.set('date', date);
+    const query = q.toString();
+    return `/login?next=${encodeURIComponent(path + (query ? `?${query}` : ''))}`;
+  },
   /** 選項的盤口過舊（決策中心看 decision_status） */
   isStaleOpp(o) {
     return o?.decision_status === 'stale_odds';
