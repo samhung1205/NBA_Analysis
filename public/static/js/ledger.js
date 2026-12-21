@@ -522,7 +522,7 @@
           <tbody>${ls.map((e) => `<tr><td class="p-num">${e.id}</td><td>${esc(NBA.tpe(e.recorded_at))}</td><th scope="row">${esc(TYPE[e.entry_type] || e.entry_type)}</th>
             <td class="t-num">${e.amount == null ? '沖銷原筆' : esc(Math.round(e.amount).toLocaleString('en-US'))}</td>
             <td>${e.bet_id ? `注單 #${e.bet_id}` : ''}${e.reverses_entry_id ? `沖銷 #${e.reverses_entry_id}` : ''}</td>
-            <td class="lg-reason">${esc(e.reason || '')}</td><td>${esc(who[e.recorded_by] || e.recorded_by)}</td></tr>`).join('')}</tbody>
+            <td class="t-wrap lg-reason">${esc(e.reason || '')}</td><td>${esc(who[e.recorded_by] || e.recorded_by)}</td></tr>`).join('')}</tbody>
         </table></div>
         <p class="p-note">紀錄只能新增，不能修改或刪除；錯了請用「沖銷」。金額合計和可用資金由 Python 計算。</p>
       </section>

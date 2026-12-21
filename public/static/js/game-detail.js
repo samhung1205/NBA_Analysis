@@ -360,7 +360,7 @@
         <td class="t-num">${p2(s.single_bet_capped_fraction)}</td>
         <td class="t-num">${p2(s.final_stake_fraction)}</td>
         <td>${esc(label)}</td>
-        <td class="gd-cell-wrap">${esc(notes)}</td>
+        <td class="t-wrap gd-cell-wrap">${esc(notes)}</td>
       </tr>`;
     }).join('');
     return `<h3 class="gd-h4">理論注碼</h3>
@@ -377,7 +377,7 @@
     return `<h3 class="gd-h4">盤口變動</h3>
       <div class="gd-chart-ctl">
         <label for="chart-market">玩法</label>
-        <select id="chart-market" class="gd-select">
+        <select id="chart-market" class="p-select">
           <option value="spread">讓分盤線</option><option value="total">大小分盤線</option><option value="ml">不讓分賠率</option>
           <option value="h1_spread">上半場讓分</option><option value="h1_total">上半場大小</option>
         </select>
@@ -393,11 +393,11 @@
       <th scope="row">${esc(NBA.teamShort(i.team_abbr))}</th>
       <td>${esc(i.player_name || '—')}${i.is_starter ? '（主力）' : ''}</td>
       <td class="${i.status === 'Out' ? 'is-strong' : ''}">${esc(NBA.INJURY_STATUS_ZH[i.status] || i.status)}</td>
-      <td>${esc(i.reason || '—')}</td>
-      <td class="t-num">${esc(NBA.tpe(i.report_time_utc))}</td></tr>`).join('');
+      <td class="t-wrap">${esc(i.reason || '—')}</td>
+      <td>${esc(NBA.tpe(i.report_time_utc))}</td></tr>`).join('');
     return `<h3 class="gd-h4">本場傷病申報</h3>
       <div class="p-scroll"><table class="p-table gd-table"><caption class="sr-only">本場傷病申報</caption>
-        <thead><tr><th scope="col">球隊</th><th scope="col">球員</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col" class="t-num">申報時間</th></tr></thead>
+        <thead><tr><th scope="col">球隊</th><th scope="col">球員</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col">申報時間</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
   }
 
@@ -437,7 +437,7 @@
     const f = p?.features;
     if (!f) return '<h3 class="gd-h4">原始特徵值</h3><p class="p-body">這場的預測沒有附上特徵值。</p>';
     const rows = Object.entries(f).filter(([k]) => k !== 'contributions')
-      .map(([k, v]) => `<tr><th scope="row"><code>${esc(k)}</code></th><td class="gd-cell-wrap"><code>${esc(typeof v === 'object' ? JSON.stringify(v) : String(v))}</code></td></tr>`).join('');
+      .map(([k, v]) => `<tr><th scope="row"><code>${esc(k)}</code></th><td class="t-wrap gd-cell-wrap"><code>${esc(typeof v === 'object' ? JSON.stringify(v) : String(v))}</code></td></tr>`).join('');
     return `<h3 class="gd-h4">原始特徵值</h3>
       <p class="p-note">模型 ${esc(p.model_version || '—')}，產出時間 ${esc(NBA.tpe(p.created_at))}。</p>
       <div class="p-scroll"><table class="p-table gd-table gd-kv"><caption class="sr-only">原始特徵值（features_json）</caption><tbody>${rows}</tbody></table></div>`;

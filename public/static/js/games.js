@@ -156,8 +156,9 @@
       if (!crossing.length) return '<span class="gr-muted">沒有過線</span>';
       const best = crossing[0];
       const stale = NBA.isStaleQuote(best.outcome);
-      const more = crossing.length > 1 ? `<span class="gr-more">等 ${crossing.length} 個</span>` : '';
-      return `<span class="x-pill${stale ? ' x-pill-stale' : ''}">${esc(best.option)} <span class="p-num">${NBA.signedPct(best.outcome.ev_per_unit)}</span>${stale ? ' 賠率過舊' : ''}</span>${more}`;
+      const notes = [stale ? '<span class="gr-stale">賠率過舊</span>' : '', crossing.length > 1 ? `等 ${crossing.length} 個` : ''].filter(Boolean);
+      const more = notes.length ? `<span class="gr-more">${notes.join('，')}</span>` : '';
+      return `<span class="x-pill${stale ? ' x-pill-stale' : ''}">${esc(best.option)} <span class="p-num">${NBA.signedPct(best.outcome.ev_per_unit)}</span></span>${more}`;
     }
     const raw = Object.values(g.odds?.twsport || {}).some((v) => v);
     return `<span class="gr-muted">${raw ? '尚未定價' : '未開盤'}</span>`;
@@ -183,11 +184,12 @@
         <span class="gr-teams">
           <span class="gr-name gr-name-away${lead === 'away' ? ' is-lead' : ''}">${esc(NBA.teamShort(g.away))}</span>
           <span class="gr-num${lead === 'away' ? ' is-lead' : ''}">${num(sc?.away)}</span>
+          <span class="gr-sep p-num" aria-hidden="true">:</span>
           <span class="gr-num gr-num-home${lead === 'home' ? ' is-lead' : ''}">${num(sc?.home)}</span>
           <span class="gr-name${lead === 'home' ? ' is-lead' : ''}">${esc(NBA.teamShort(g.home))}</span>
         </span>
         <span class="gr-lean" aria-hidden="true"><span class="gr-lean-axis"></span>${bar}</span>
-        <span class="gr-fav">${fav ? `${esc(NBA.teamShort(fav.team))} <span class="p-num">${pctFmt(fav.prob)}</span>` : '<span class="gr-muted">還沒有預測</span>'}</span>
+        <span class="gr-fav">${fav ? `<span>${esc(NBA.teamShort(fav.team))}</span> <span class="p-num">${pctFmt(fav.prob)}</span>` : '<span class="gr-muted">還沒有預測</span>'}</span>
         <span class="gr-pick">${pickCell(g)}</span>
         ${chevron(false)}
       </button>`;
@@ -288,7 +290,7 @@
       return `<article class="gr${open ? ' is-open' : ''}" data-game-id="${g.id}">${open ? openRow(g) : collapsedRow(g, showTime)}</article>`;
     }).join('');
     const header = list.length && !isOpen(list[0])
-      ? `<div class="gr-row gr-hd" aria-hidden="true"><span>時間</span><span class="gr-hd-teams">客隊　預測比分　主隊</span><span class="gr-hd-lean">勝率偏向哪一邊</span><span>模型看好</span><span class="gr-hd-pick">台彩過線選項</span><span></span></div>`
+      ? `<div class="gr-row gr-hd" aria-hidden="true"><span>時間</span><span class="gr-teams"><span>客隊</span><span class="gr-hd-score">預測比分</span><span>主隊</span></span><span class="gr-hd-lean">勝率偏向哪一邊</span><span>模型看好</span><span class="gr-hd-pick">台彩過線選項</span><span></span></div>`
       : '';
     listEl.innerHTML = header + rows;
     if (focusId != null) listEl.querySelector(`[data-toggle="${CSS.escape(String(focusId))}"]`)?.focus();

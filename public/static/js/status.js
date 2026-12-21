@@ -32,8 +32,8 @@
       <th scope="row"><span class="st-name">${esc(s.display_name || s.source_key)}</span>
         <span class="st-key"><code>${esc(s.source_key)}</code>${s.category ? `，${esc(CATEGORY[s.category] || s.category)}` : ''}</span>${notes}</th>
       <td class="st-state${issue ? ' is-alert' : ''}" data-label="狀態">${esc(label)}</td>
-      <td class="t-num" data-label="最後成功">${esc(NBA.ago(s.age_minutes))}<span class="st-sub">${esc(NBA.tpe(s.last_success_at))}</span></td>
-      <td class="t-num" data-label="預期間隔">${esc(interval(s.expected_interval_min))}</td>
+      <td data-label="最後成功">${esc(NBA.ago(s.age_minutes))}<span class="st-sub">${esc(NBA.tpe(s.last_success_at))}</span></td>
+      <td data-label="預期間隔">${esc(interval(s.expected_interval_min))}</td>
       <td data-label="最後執行">${esc(NBA.tpe(s.last_attempt_at))}${s.next_poll_at ? `<span class="st-sub">下次 ${esc(NBA.tpe(s.next_poll_at))}</span>` : ''}</td>
       <td class="t-num" data-label="寫入筆數">${s.records_updated ?? '—'}</td>
     </tr>`;
@@ -46,7 +46,7 @@
       <div class="p-scroll" data-scroll-label="${esc(title)}">
         <table class="p-table st-table">
           <caption class="sr-only">${esc(title)}</caption>
-          <thead><tr><th scope="col">來源</th><th scope="col">狀態</th><th scope="col" class="t-num">最後成功</th><th scope="col" class="t-num">預期間隔</th><th scope="col">最後執行</th><th scope="col" class="t-num">寫入筆數</th></tr></thead>
+          <thead><tr><th scope="col">來源</th><th scope="col">狀態</th><th scope="col">最後成功</th><th scope="col">預期間隔</th><th scope="col">最後執行</th><th scope="col" class="t-num">寫入筆數</th></tr></thead>
           <tbody>${list.map(row).join('')}</tbody>
         </table>
       </div>

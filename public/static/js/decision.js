@@ -198,7 +198,7 @@
     let per = '';
     if (games.length > 4) {
       per = `<label class="sr-only" for="dc-game-filter">只看一場比賽</label>
-        <select id="dc-game-filter" class="dc-select">
+        <select id="dc-game-filter" class="p-select">
           <option value="">每一場</option>
           ${games.map((g) => `<option value="game:${g.game_id}"${filterKey === `game:${g.game_id}` ? ' selected' : ''}>${esc(matchupShort(g))}（${count(`game:${g.game_id}`)}）</option>`).join('')}
         </select>`;
@@ -540,7 +540,7 @@
     };
     const cancel = () => { clearDraft(); close(); renderBanner(board); renderDock(board); };
     setBackgroundInert(true);
-    modalRoot.onkeydown = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); cancel(); } };
+    modalRoot.onkeydown = (ev) => { if (NBA.isEscape(ev)) { ev.preventDefault(); cancel(); } };
     $('rec-cancel').onclick = cancel;
     const syncOddsNote = () => { $('rec-odds-note').hidden = Number(form.odds.value) === Number(o.decimal_odds); };
     syncOddsNote();
@@ -620,7 +620,7 @@
           <button type="button" id="rec-done" class="p-btn-primary">完成</button>
         </div>
       </div>`;
-      modalRoot.onkeydown = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); done(); } };
+      modalRoot.onkeydown = (ev) => { if (NBA.isEscape(ev)) { ev.preventDefault(); done(); } };
       const done = () => { close(); load(currentDate, { silent: true }); };
       $('rec-done').onclick = done;
       $('rec-done').focus();
