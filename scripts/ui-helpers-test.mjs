@@ -411,5 +411,11 @@ test('累積損益數字加千分位：+1,268、−1,268、0', () => {
   assert.equal(NBA.signedInt(0.3), '0')
   assert.equal(NBA.signedInt(null), '—')
 })
+test('對話框 Esc：焦點在展開的選項上時只收選單，不關對話框', () => {
+  const at = (tag) => ({ closest: (s) => (s === tag ? {} : null) })
+  assert.equal(NBA.isEscape({ key: 'Escape', target: at('input') }), true)
+  assert.equal(NBA.isEscape({ key: 'Escape', target: at('option') }), false)
+  assert.equal(NBA.isEscape({ key: 'Enter', target: at('input') }), false)
+})
 
 console.log(`\n${passed} passed`)

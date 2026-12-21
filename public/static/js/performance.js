@@ -208,7 +208,7 @@
       </div>
       <div class="p-scroll"><table class="p-table pf-divtable">
         <caption class="sr-only">已套用校正樣本的誤差差距（影子減正式），負值表示影子較準；不是獲利證明</caption>
-        <thead><tr><th scope="col"><span class="sr-only">項目</span></th><th scope="col" class="pf-div-head"><span>影子較準</span><span>正式版較準</span></th>
+        <thead><tr><th scope="col"><span class="sr-only">項目</span></th><th scope="col"><span class="pf-div-head"><span>影子較準</span><span>正式版較準</span></span></th>
           <th scope="col" class="t-num">誤差差距</th><th scope="col" class="t-num pf-div-n">場次</th></tr></thead>
         <tbody>${bars}</tbody></table></div>
     </section>`;

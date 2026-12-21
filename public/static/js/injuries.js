@@ -24,7 +24,7 @@
         <th scope="row"><span class="ij-player">${esc(p.name || '未具名球員')}</span>${p.is_starter ? '<span class="ij-key">主力</span>' : ''}</th>
         <td data-label="位置">${esc(p.position || '—')}</td>
         <td class="ij-status ${NBA.injuryWeight(p.status)}" data-label="狀態">${esc(NBA.INJURY_STATUS_ZH[p.status] || p.status || '狀態不明')}</td>
-        <td data-label="原因">${esc(p.reason || '—')}</td>
+        <td class="t-wrap" data-label="原因">${esc(p.reason || '—')}</td>
         <td class="ij-time" data-label="申報時間">${esc(NBA.tpe(p.report_time_utc))}</td>
       </tr>`).join('');
     const id = `ij-${esc(t.team?.abbr || Math.random().toString(36).slice(2, 7))}`;

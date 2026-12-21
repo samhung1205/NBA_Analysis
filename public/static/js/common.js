@@ -213,6 +213,11 @@ const NBA = {
   },
 
   /* ---------------------------- 對話框 ---------------------------- */
+  /** 對話框要不要因這次按鍵關閉：展開下拉選單時按 Esc（焦點在選項上）只收起選單，不關對話框、不丟掉已填的內容 */
+  isEscape(ev) {
+    return ev.key === 'Escape' && !ev.target?.closest?.('option');
+  },
+
   /**
    * 共用對話框：焦點移入、Esc 關閉、背景 inert、關閉後焦點回原處。
    * onConfirm(form) 丟出 Error 時顯示訊息並保留輸入；回傳 false 表示不關閉。
@@ -247,7 +252,7 @@ const NBA = {
     };
     const cancel = () => { close(); onCancel && onCancel(); };
     root.querySelector('[data-cancel]').onclick = cancel;
-    root.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); cancel(); } });
+    root.addEventListener('keydown', (ev) => { if (NBA.isEscape(ev)) { ev.preventDefault(); cancel(); } });
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const btn = form.querySelector('[type=submit]');
