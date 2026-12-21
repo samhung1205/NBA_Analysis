@@ -60,6 +60,7 @@
 
 - **網站（Stage 1）**：`src/`，Hono + TypeScript，部署在 Cloudflare Pages。網站只負責顯示與記錄，不做任何機率或風控運算。
 - **資料與模型引擎（Stage 2）**：`pipeline/`，Python。所有預測、去水、Kelly、風控、結算都在這裡計算並寫入資料庫。
+- **後端 RAM 優化**：傷病 PDF 的 JVM 與每週重訓改由工作結束即退出的獨立行程執行；排程頻率與模型規則沿用，部署及實測邊界見 [維運手冊 §4b.1](docs/production-runbook.md#4b1-常駐-ram傷病-jvm--重訓工作隔離2026-10-30)。
 - **資料庫**：正式環境用 Supabase Postgres；本機開發可用 Cloudflare D1（SQLite）。
 - **Supabase 資料存取安全**：後端直接連 Postgres；公開 Data API 不供本專案使用。RLS 與 API 權限修正、唯讀檢查方式見 [維運手冊 §3a](docs/production-runbook.md#3a-supabase-data-api-安全邊界2026-10-21)。
 
@@ -199,7 +200,7 @@
 
 注意：盤口時間以 HAR 實際擷取時間為準；超過 2 小時預設拒絕匯入，但 **T-60 策略還要求擷取在開賽前 120～60 分鐘，且盡快匯入、建議在 T-60 前完成**。`--inspect` 成功只代表可解析，不代表 actionable。詳見 [資料來源處理方案](docs/data-source-access-2026-10-15.md) 與 [production-runbook.md](docs/production-runbook.md) §7。
 
-2026-10-28 已依免費需求實作 **Chrome 同步助手**：一般桌面 Chrome 正常開啟台彩 NBA → 決策中心按「同步台彩盤口」→ Python 驗證匯入並更新決策，不必匯出 HAR、不需付費資料 API。一次性安裝、設定與限制見[同步指南](docs/browser-sync-guide.md)。**0013、正式網站與 Railway 已完成部署啟用**；使用者需在桌面 Chrome 載入助手，第一次真實台彩同步仍待實測。HAR 維持備援，未採用付費 JBot。
+2026-10-28 已依免費需求實作 **Chrome 同步助手**：一般桌面 Chrome 正常開啟台彩 NBA → 決策中心按「同步台彩盤口」→ Python 驗證匯入並更新決策，不必匯出 HAR、不需付費資料 API。一次性安裝、設定與限制見[同步指南](docs/browser-sync-guide.md)。**0013、正式網站與 Railway 已完成部署啟用**；2026-10-29 已在使用者 Chrome 完成真實驗收：12 場、72 個市場全部確認匯入，定價／注碼／決策更新成功；後續使用需保持台彩 NBA 頁正常開啟。HAR 維持備援，未採用付費 JBot。
 
 ## 7. 名詞解釋
 

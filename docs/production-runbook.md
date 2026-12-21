@@ -185,6 +185,26 @@ Railway logs 的 `[memory-worker]` 會記錄工作前後的 **parent_rss_mib**�
 
 部署後以相同比賽時段觀察 24–48 小時：RAM 基線在傷病工作完成後應回落、子行程應正常退出、`nbainjuries` / `model_retrain` 與 `decision_board` 心跳持續健康。獨立工作會增加重新載入套件的 CPU 成本，須同時比較總用量；每週重訓的正式高峰仍需等下一次週一工作確認。尚未部署前不能宣稱線上節費。
 
+**正式部署（2026-10-30，經使用者明確授權）**：提交 `40c8f5417131c3a4606173065f662dcdf88bc461` 已推送 GitHub main；Railway deployment `ba7e12c7-516e-40bf-87c4-f054bd3a6732` 為 SUCCESS，21 個排程正常註冊、persistent model 保留、啟動 log 未見 ERROR。`decision_board` / `market_pricing` / `bet_sizing` / `paper_strategy` / `model_predict` / `notify_telegram` / `browser_sync` 心跳持續正常。沒有改服務資源限制、環境變數、模型規格或資料庫 schema。前端以既有 `[CF-Pages-Skip]` 提交標記跳過；其他工作區草稿未納入提交。
+
+Railway 初步讀值：部署前最近一小時 RAM 平均 597.8 MB、當下 568.9 MB；部署後 2026-10-30 02:45（台灣）當下為 408.1 MB。這是不同時間的短期快照，**不代表穩態平均或月帳單節省比例**；截至這次啟動紀錄尚未見傷病子行程觸發，線上 JVM 子行程完整週期及下一次週一重訓仍待自然排程確認。上一個正式 deployment 為 `1176e6d7-9c10-4480-b2a8-6e6c25feee16`（基準 `6364715`），需要回滾時保留 `/data/model-artifacts` volume，不刪模型或資料。
+
+### 4b.2. 常駐 RAM：預測工作隔離（2026-11-12）
+
+Railway 11/4–12/4 帳期在 11/12 的工作區用量為 US$2.50，估計期末 US$5.87。NBA-Analysis 已用 US$1.79，其中約 US$1.66（92%）來自 RAM。工作區的節費目標為 US$5，US$10 為現行停機上限。
+
+- `predict_early`、`predict_final`、`predict_injury_refresh` 透過 `core/job_process.py` 使用短命子行程執行原有預測。保留觸發時間、啟動補跑、UTC as-of、artifact、歷史快取及原有交易。final／refresh 在常駐行程查詢比賽視窗，空窗不啟動子行程。early 仍執行每日 artifact 完整性檢查與心跳。
+- 子行程使用自己的資料庫連線，退出時回收歷史輸入、推論配置與連線。超過 10 分鐘會終止並記錄 `model_predict` 錯誤心跳。已由原預測工作寫入的錯誤細節會保留。手動 `run_predict.py` 沿用既有執行方式。
+- 同一台 macOS 機器以新行程比較已提交版本與本機修正版，均註冊 21 個排程，峰值 RSS 約 169 → 89 MiB。用映像內模型和合成歷史重放同一場 final 預測，直接執行時排程行程峰值為 204 MiB，隔離後排程行程峰值為 91 MiB，子行程峰值為 198 MiB 並在完成後退出。兩次預測欄位、輸入雜湊和 as-of 完全一致。此測試以合成輸入和寫入攔截取代資料庫，無法衡量 Railway 帳期平均或正式 SQL 整合。
+- 上線後用相近賽程的 24–48 小時，比較 Railway RAM 基線、尖峰與工作區每日用量增量，並核對三種預測及 `model_predict` 心跳。也要看 `[memory-worker] predict` 的耗時和失敗，以及與其他工作的重疊尖峰。定價、影子實驗與系統健康檢查仍可能在主行程載入模型套件，不能把冷啟動差額直接換算成實際節費。依 Railway 當前費率，持續少用 100 MB 平均 RAM，完整 30 天約省 US$1。
+- 回滾時回復此次程式並重新部署，保留既有 artifact volume 和歷史快取。
+
+**正式部署基準**。2026-11-12 約 14:11（台灣），Railway 工作區本期用量 US$2.51，期末預估 US$5.89，NBA-Analysis US$1.80，Stocks 約 US$0.714。以 Railway 記憶體圖表估算，部署前 24 小時 `nba-scheduler` 平均 663.9 MB，圖表尖峰 759.8 MB。與部署後等長區間比較時一併記錄賽程、CPU 與工作區每日用量。
+
+**正式部署驗收**。使用者授權後推送提交 `6e6d96468f094ca2a7a66739e384c17f30e5853f`，Railway 部署 `662697bb-c7ad-4f74-ac43-45d4b8b95bb4` 於 11/12 14:14（台灣）啟用。既有模型卷保留，21 個排程註冊成功。首輪 early 使用 `ml-v2.0+20261109T0800Z.20261109T080025Z`，20.3 秒完成，4 場皆與既有輸出相同。子行程峰值 329.8 MiB，父行程於子行程結束時 RSS 217.6 MiB。正式唯讀查詢確認 `model_predict`、`decision_board`、`market_pricing`、`bet_sizing`、`paper_strategy` 與 `browser_sync` 均在新部署後更新為 ok。啟動時 final 視窗無候選而略過，實際 final 和 refresh 仍待自然排程。11/13 與 11/14 複查工作區用量與 RAM。
+
+02:47（台灣）再次確認：新 deployment 仍為 SUCCESS；最近兩分鐘 RAM 平均 413.7 MB、當下 414.6 MB，未將這個短期下降換算成月節費承諾。
+
 ## 4c. Telegram push (`notify-v1`, Phase E.1, optional)
 
 Reads only what Python already materialized; computes no probability / EV / Kelly / capacity, and never places bets. Disabled (jobs return at once, no DB access, no heartbeat) until both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set.

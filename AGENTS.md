@@ -7,7 +7,7 @@
 - 在使用者授權範圍內完成實作與必要驗證。例行讀取、局部修正、隔離測試不必逐步詢問；有影響結果的歧義才提出具體問題。
 - 保留使用者與其他工作留下的未提交變更；不要覆寫、清除或提交不屬於本次的內容。
 - 預設沿用目前模型與設定，不自行切換模型、提高 effort、啟動子代理或擴張任務。
-- 回報已確認的結果、測試與仍未驗證的限制；不輸出內部推理過程，不將計畫當作完成證據。
+- 不輸出內部推理過程，不將計畫當作完成證據。
 
 ## 按任務取用文件
 
@@ -19,7 +19,7 @@
 | 部署、正式環境、HAR、回滾 | `docs/production-runbook.md` |
 | 模型規格與評估 | `pipeline/core/production/spec.py`、相應 `docs/phase-c5*-report.md` |
 | 定價、風控、結算與決策 | 對應 `pipeline/core/{pricing,sizing,execution,decision}/`、`docs/phase-d*-report.md` |
-| 已知缺口與恢復工作 | `docs/project-audit-2026-10-15.md`，先確認是否已有後續修正 |
+| 已知缺口與恢復工作 | 先查 `docs/README.md` 的現況與稽核索引，對照目前程式與測試 |
 | 環境異常 | `docs/dev-pitfalls.md` |
 
 ## 架構與資料契約
@@ -59,6 +59,7 @@
 |---|---|
 | 網站打包 | 根目錄 `npm run build`（不是 TypeScript 型別檢查） |
 | 登入 / session | `npm run test:auth` |
+| 資料來源狀態、模型報告、台彩同步 | 依變更跑 `npm run test:status`、`npm run test:model-reports` 或 `npm run test:twsport-sync`。缺少報告時確認顯示等待狀態 |
 | D.5 更正 / 出金 guard | `npm run test:decision`（記憶體 SQLite + Hono，不連網；Node 24） |
 | API / D.5 寫入流程 | 隔離網站的 `BASE=http://127.0.0.1:<port> npm run test:api`，加上相關回歸案例 |
 | Python 邏輯 | `cd pipeline` 後 `.venv/bin/python -m pytest -m 'not db' -q`，或指定受影響測試 |
@@ -70,5 +71,3 @@
 - 沒有真實賽程／盤口時記錄 WAITING 與未驗證範圍，不造正式資料以取得綠燈。
 - 更新當前使用文件與本次修正紀錄；既有 Phase 報告保留為歷史快照，可加後續連結，不改寫成當前驗收。
 - 交付簡述：改了什麼、實測結果、未驗證事項。不得把本機修正說成已部署。
-
-本文件採跨模型通用規則；官方指南評估與來源見 `docs/agent-instructions-rationale.md`（2026-10-15）。

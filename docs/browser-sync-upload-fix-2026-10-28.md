@@ -61,3 +61,15 @@ bb95099 已正式部署（Pages f7088a23、Railway 49f5bce6），工作 7caf6b6c
 接著將同一快照的 decision_opportunities 改為 executemany；原有新 snapshot 判定、day-start 凍結、bets 補填、欄位順序、完整選項集合與 REPEATABLE READ 原子交易均不變。失敗仍整筆快照回滾，不以放寬額度有效期或忽略鎖取得成功。
 
 決策批次寫入的三項隔離 Postgres 回歸全部通過：完整物化與重跑冪等、已記錄下注建立新快照與補填基準、日初資金凍結與 dry-run 不寫入。正式部署後另做真實 Chrome 驗收。
+
+
+## 正式完整驗收成功（2026-10-29 00:49 台灣時間）
+
+- 網站：Pages f7088a23（bb95099）；Python：Railway ba7937be（22afb3f），兩端部署均 success。
+- 使用者已登入的 Chrome／助手 v1.0.0，以決策中心按鈕開始新工作 d13cedfc-8789-4228-9698-3f22ffd79583。未匯出 HAR，未申請付費 API，未繞過防護。
+- 真實 12 場／72 市場，new=0、unchanged=72、stale=0、rejected=0；相同線價確認觀測與 last_seen，不製造重複歷史列或改寫 fetched_at。擷取時間為 00:46:49–00:47:11。
+- started 00:47:19、finished 00:49:12，Python 處理約 1 分 53 秒；整體自按鈕建工作約 2 分 31 秒。相較先前 8 分 52 秒後仍 partial，本次成功完成全部階段；這是單次正式觀測，非固定效能保證。
+- 最終 state=succeeded、error_code=NULL、decision_refreshed=true；pricing errors=0、sizing pricing_missing=0、decision completed／users=1／attempts=1，payload 已清除。
+- 真實頁面顯示「已匯入 72 個市場（12 場），決策已更新」，按鈕恢復可用。沒有自動下注；盤口、預測及額度有效性仍由原有 Python 規則與決策中心當前狀態判斷。
+
+使用者後續只需：同一 Chrome 正常開啟台彩 NBA 頁面 → 決策中心選日期並按同步 → 等候完成；不用重裝助手、不用開發人員工具或匯出 HAR。若日後遇到 403／429／challenge，仍停止並保留手動 HAR 備援。
