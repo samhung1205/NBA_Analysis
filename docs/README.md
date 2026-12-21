@@ -24,7 +24,7 @@
 | [project-audit-2026-10-15.md](project-audit-2026-10-15.md) | 恢復工作前的全專案稽核：各階段驗證結果、已知缺陷（P1/P2）、建議推進順序 |
 | [phase-d5-fixes-2026-10-15.md](phase-d5-fixes-2026-10-15.md) | P1/P2 本機修正與回歸驗證，部署與真實賽事流程仍待完成 |
 | [ui-status-fixes-2026-10-28.md](ui-status-fixes-2026-10-28.md) | 傷病長姓名排版、六筆狀態提示診斷與分類修正、免 HAR 匯入可行性評估 |
-| [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md) | 傷病原因混入相鄰球員：原因、修正、影響範圍與既有資料處理選項；尚未部署 |
+| [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md) | 傷病原因混入相鄰球員：原因、修正、影響範圍與既有資料更正清單 |
 | [../AGENTS.md](../AGENTS.md) | 跨模型共用的專案工作規則 |
 | [agent-instructions-rationale.md](agent-instructions-rationale.md) | OpenAI／Anthropic 最新官方指南與指令設計取捨 |
 | [stage2-phase-summary.md](stage2-phase-summary.md) | 階段二 Phase A ~ D.5 進度總覽、關鍵數字與指令 |
