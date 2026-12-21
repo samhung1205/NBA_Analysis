@@ -1,4 +1,6 @@
+import { raw } from 'hono/html'
 import { jsxRenderer } from 'hono/jsx-renderer'
+import { THEME_HEAD, THEME_SWITCH } from './lib/theme'
 
 /**
  * 共用外框（docs/redesign/SPEC.md §3）
@@ -39,7 +41,7 @@ export const renderer = jsxRenderer(({ children, Layout, ...props }) => {
   const statusLine = (
     <p class="site-footer-status">
       <a href="/status" aria-current={current('status')}>系統狀態</a>
-      <span id="footer-health-alert" class="footer-health-alert" role="status" hidden>
+      <span id="footer-health-alert" class="footer-health-alert p-alert" role="status" hidden>
         部分資料異常
       </span>
     </p>
@@ -51,6 +53,7 @@ export const renderer = jsxRenderer(({ children, Layout, ...props }) => {
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
         <title>{title}</title>
+        {raw(THEME_HEAD)}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
         <link rel="stylesheet" href={FONTS_HREF} />
@@ -81,6 +84,7 @@ export const renderer = jsxRenderer(({ children, Layout, ...props }) => {
           <div class="paper-wrap site-footer-inner">
             {disclaimer}
             {statusLine}
+            {raw(THEME_SWITCH)}
           </div>
         </footer>
 
@@ -92,6 +96,7 @@ export const renderer = jsxRenderer(({ children, Layout, ...props }) => {
           ))}
         </nav>
 
+        <script src="/static/js/theme.js"></script>
         <script src="/static/js/common.js"></script>
         {bodyScript ? <script src={bodyScript}></script> : null}
       </body>

@@ -212,6 +212,18 @@ const NBA = {
       <p class="rec-confirm-text">確認後記錄為「${this.esc(this.COMPLIANCE_TEXT[comp] || comp)}」；平台不會修改你的金額，也不視為策略合規下注。</p>`;
   },
 
+  /* ---------------------------- 警示標籤 ---------------------------- */
+  /** 警示標籤（phase-8 SPEC §8.1）：過期、錯誤、受阻；後面接時間或說明 */
+  alertTag(text) {
+    return `<span class="p-alert">${this.esc(text)}</span>`;
+  },
+  /** 表單與對話框的訊息：錯誤時加「錯誤」標籤，文字用粗體（.is-error） */
+  showMessage(el, base, kind, text) {
+    el.className = `${base}${kind ? ` is-${kind}` : ''}`;
+    if (kind === 'error' && text) el.innerHTML = `${this.alertTag('錯誤')} ${this.esc(text)}`;
+    else el.textContent = text;
+  },
+
   /* ---------------------------- 對話框 ---------------------------- */
   /** 對話框要不要因這次按鍵關閉：展開下拉選單時按 Esc（焦點在選項上）只收起選單，不關對話框、不丟掉已填的內容 */
   isEscape(ev) {
@@ -222,7 +234,7 @@ const NBA = {
    * 共用對話框：焦點移入、Esc 關閉、背景 inert、關閉後焦點回原處。
    * onConfirm(form) 丟出 Error 時顯示訊息並保留輸入；回傳 false 表示不關閉。
    */
-  dialog({ title, body = '', confirmText = '確認', cancelText = '取消', tone = 'primary', onConfirm, onCancel } = {}) {
+  dialog({ title, body = '', confirmText = '確認', cancelText = '取消', onConfirm, onCancel } = {}) {
     const prev = document.activeElement;
     const root = document.createElement('div');
     root.className = 'modal-backdrop';
@@ -236,7 +248,7 @@ const NBA = {
         <div class="modal-actions">
           <span class="dlg-msg" role="status"></span>
           <button type="button" class="rec-secondary" data-cancel>${cancelText}</button>
-          <button type="submit" class="${tone === 'danger' ? 'rec-danger' : 'rec-primary'}">${confirmText}</button>
+          <button type="submit" class="rec-primary">${confirmText}</button>
         </div></form>`;
     const siblings = [...document.body.children];
     document.body.appendChild(root);
@@ -265,8 +277,7 @@ const NBA = {
         close();
       } catch (e) {
         btn.disabled = false;
-        msg.className = 'dlg-msg is-error';
-        msg.textContent = e.message || String(e);
+        this.showMessage(msg, 'dlg-msg', 'error', e.message || String(e));
       }
     });
     (form.querySelector('input, select, textarea') || form.querySelector('[type=submit]')).focus();
@@ -427,7 +438,7 @@ const NBA = {
       return y - x;
     });
   },
-  /** 過線標籤狀態：cross（實心）/ stale（紅框：盤口過舊）/ none */
+  /** 過線標籤狀態：cross（紅色實心）/ stale（紅色外框加「賠率過舊」警示標籤）/ none */
   crossState(o, stale = false) {
     if (!this.isCrossing(o)) return 'none';
     return stale ? 'stale' : 'cross';
@@ -441,7 +452,7 @@ const NBA = {
     const ev = this.signedPct(o?.ev_per_unit);
     const st = this.crossState(o, stale);
     if (st === 'cross') return `<span class="x-tag">${ev}</span>`;
-    if (st === 'stale') return `<span class="x-tag x-tag-stale">${ev}<span class="x-tag-note">賠率過舊</span></span>`;
+    if (st === 'stale') return `<span class="x-tag x-tag-stale">${ev}${this.alertTag('賠率過舊')}</span>`;
     return `<span class="x-ev">${ev}</span>`;
   },
   /**
@@ -475,17 +486,30 @@ const NBA = {
     return away === null || home === null ? null : { away, home };
   },
   /**
-   * 看好那一邊預測贏幾分（預測比分，缺時用 pred_margin）。
-   * 勝率和比分來自不同模型（SPEC §14.2），兩者指向不同隊時不寫分數，回傳 null。
+   * 大比分用的整數（phase-8 SPEC §8.2）：先四捨五入到一位小數（和表格顯示的值相同），再四捨五入到整數，0.5 進位。
+   * 先取一位小數是為了避開 49.2 + 49.3 這類浮點誤差。
    */
-  favMargin(game, fav = this.favorite(game)) {
-    if (!fav) return null;
+  wholeScore(v) {
+    return v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.round(Number(Number(v).toFixed(1)));
+  },
+  /**
+   * 大比分和隊名哪一邊用 --ink：'home' / 'away' / 'both'（兩隊顯示的分數相同）/ null。
+   * 實際比分看分數；預測比分的整數不同時看勝率較高的一邊，沒有勝率才看分數。
+   */
+  scoreLead(score, fav, actual = false) {
+    if (!score) return fav?.side ?? null;
+    const home = actual ? Number(score.home) : this.wholeScore(score.home);
+    const away = actual ? Number(score.away) : this.wholeScore(score.away);
+    if (home === away) return 'both';
+    if (!actual && fav) return fav.side;
+    return home > away ? 'home' : 'away';
+  },
+  /** 預測分差（一位小數），只給單場頁「完整資料」；大標不寫分差，避免和整數比分相減對不上 */
+  marginText(game) {
     const sc = this.predictedScore(game);
-    const m = sc ? sc.home - sc.away : Number(game?.prediction?.pred_margin);
-    if (game?.prediction?.pred_margin == null && !sc) return null;
-    if (!Number.isFinite(m)) return null;
-    const forFav = fav.side === 'home' ? m : -m;
-    return forFav > 0 ? forFav : null;
+    if (!sc) return '';
+    const d = Number((sc.home - sc.away).toFixed(1));
+    return d === 0 ? '預測分差：兩隊相同。' : `預測分差：${this.teamShort(game[d > 0 ? 'home' : 'away'])}多 ${Math.abs(d).toFixed(1)} 分。`;
   },
   /** 單場結論句（SPEC §5.5，依序套用第一個符合的） */
   gameHeadline(game) {
@@ -494,8 +518,7 @@ const NBA = {
     const team = this.teamShort(fav.team);
     if (!this.hasTwPricing(game)) {
       if (this.confidenceCategory(fav.prob) === 'even') return `幾乎五五波，模型只略偏${team}。`;
-      const diff = this.favMargin(game, fav);
-      return diff !== null ? `模型看好${team}，預測贏 ${diff.toFixed(1)} 分。` : `模型看好${team}。`;
+      return `模型看好${team}，勝率 ${this.pct(fav.prob)}。`;
     }
     // 勝率不到 PROB_LEAN 時，跟單場頁一樣先說五五波，不寫「模型看好」
     const even = this.confidenceCategory(fav.prob) === 'even';
@@ -603,10 +626,7 @@ const NBA = {
     if (!fav) return out('還沒有模型預測');
     let line1;
     if (this.confidenceCategory(fav.prob) === 'even') line1 = `幾乎五五波，模型只略偏${team}`;
-    else {
-      const diff = this.favMargin(game, fav);
-      line1 = diff !== null ? `模型看${team}贏 ${diff.toFixed(1)} 分` : `模型看好${team}`;
-    }
+    else line1 = `模型看好${team}`;
     if (!this.hasTwPricing(game)) {
       const anyRaw = Object.values(game?.odds?.twsport || {}).some((v) => v);
       return out(line1, anyRaw ? '台彩盤口還沒定價' : '台彩還沒開盤');

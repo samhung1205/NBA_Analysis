@@ -22,7 +22,7 @@
   function hero(row, failed) {
     if (failed) {
       return `<h1 class="p-h1 pf-h1">本季成績沒有載入</h1>
-        <div class="p-error" role="alert"><p><strong>讀不到本季的預測評估。</strong>伺服器回應：${esc(failed)}。下方的歷史回測不代表本季表現；請稍後重試。</p>
+        <div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>讀不到本季的預測評估。</strong>伺服器回應：${esc(failed)}。下方的歷史回測不代表本季表現；請稍後重試。</p>
         <button type="button" class="p-btn" data-retry>重試</button></div>`;
     }
     const r = row?.report;
@@ -52,7 +52,7 @@
   }
 
   function staleNote(row) {
-    return `<p class="pf-stale" role="status">這份報告已過期（${esc(NBA.tpe(row.generated_at))} 產生），只供歷史檢視。</p>`;
+    return `<p class="pf-stale" role="status">${NBA.alertTag('過期')} 這份報告是 ${esc(NBA.tpe(row.generated_at))} 產生的，只供歷史檢視。</p>`;
   }
 
   /* --------------------------- Brier 尺標 --------------------------- */
@@ -249,7 +249,7 @@
     if (pRows[0]) points.push({ label: `本季 ${current}`, brier: pRows[0].brier, sub: '賽前 60 分鐘', main: true });
     for (const b of bRows) points.push({ label: `回測 ${shortVersion(b.version)}`, brier: b.brier, sub: b.season || '' });
     const rows = [...pRows, ...bRows];
-    const err = metricsError ? `<div class="p-error" role="alert"><p><strong>歷史回測沒有載入。</strong>伺服器回應：${esc(metricsError)}。</p>
+    const err = metricsError ? `<div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>歷史回測沒有載入。</strong>伺服器回應：${esc(metricsError)}。</p>
       <button type="button" class="p-btn" data-retry>重試</button></div>` : '';
     const brierSec = rows.length ? `<section class="p-section pf-sec" aria-labelledby="pf-brier-h">
       <div class="pf-sec-head"><h2 class="p-h2 pf-h2" id="pf-brier-h">機率準不準，差距一眼看</h2><p class="p-note"><span class="pf-wide">Brier 分數，越右邊越準</span><span class="pf-narrow">Brier 分數，越下面越準</span></p></div>

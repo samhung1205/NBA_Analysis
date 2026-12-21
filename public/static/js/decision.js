@@ -84,6 +84,7 @@
 
   /* ----------------------------- 大標 ----------------------------- */
 
+  /** 大標下方的說明；需要警示標籤的情況回傳 { tag, text } */
   function ledeFor(h, d) {
     const rs = d.risk_state || {};
     switch (h.kind) {
@@ -101,7 +102,7 @@
       case 'no_odds': return '沒有台彩盤口就沒有可下的選項，也不會用國際盤代替。請在已開啟台彩頁面的 Chrome 按「同步台彩盤口」。';
       case 'stale': {
         const times = NBA.decisionOpps(d).filter(({ o }) => NBA.isCrossing(o)).map(({ o }) => o.odds_fetched_at).filter(Boolean).sort();
-        return `台彩賠率是 ${times.length ? NBA.tpe(times[0], false) : '之前'} 抓的，已經過舊，目前可下額度是 0。同步後會重新計算期望值和額度。`;
+        return { tag: '賠率過舊', text: `台彩賠率是 ${times.length ? NBA.tpe(times[0], false) : '之前'} 抓的，目前可下額度是 0。同步後會重新計算期望值和額度。` };
       }
       case 'open': return '可下金額已扣掉你在這個投注日實際下的注。過線不是下注建議；在台彩下注後，回來按「記錄下注」。平台不會自動下注。';
       default: return `台彩 ${NBA.decisionOpps(d).length} 個選項的期望值都不為正。`;
@@ -112,7 +113,8 @@
     const h = NBA.decisionHeadline(d, dayWord(d.betting_day));
     const red = h.red ? `<span class="p-red">${esc(h.red)}</span>` : '';
     headlineEl.innerHTML = `${esc(h.line1)}${h.line1 && (h.pre || h.red || h.post) ? '<br>' : ''}${esc(h.pre)}${red}${esc(h.post)}`;
-    ledeEl.textContent = ledeFor(h, d);
+    const lede = ledeFor(h, d);
+    ledeEl.innerHTML = lede.tag ? `${NBA.alertTag(lede.tag)} ${esc(lede.text)}` : esc(lede);
     setCta(h.action);
   }
 
@@ -127,17 +129,17 @@
 
   /** 大標下方的警示（沿用原 renderBanner 的條件；大標已說過的不再重複） */
   function renderBanner(d) {
-    const items = [];
+    const items = []; // [警示標籤（可空）, 說明]
     const h = NBA.decisionHeadline(d, dayWord(d.betting_day));
     const rs = d.risk_state || {};
-    if (rs.materialization_stale && h.kind !== 'recalculating') items.push(['alert', `決策檢視超過 10 分鐘沒有更新（最後確認 ${esc(ago(d.last_confirmed_at))}），額度暫不視為有效。`]);
+    if (rs.materialization_stale && h.kind !== 'recalculating') items.push(['過期', `決策檢視超過 10 分鐘沒有更新（最後確認 ${esc(ago(d.last_confirmed_at))}），額度暫不視為有效。`]);
     if (d.bankroll && d.bankroll.configured === false && h.kind !== 'no_bankroll') items.push(['', '尚未設定策略資金：只顯示期望值，不產生可下金額。<a href="/ledger">前往我的帳本</a>']);
-    if (d.actual_exposure?.incomplete) items.push(['alert', '實際下注資料不完整，已下注比例可能低估，暫停新的可下額度。']);
-    if (d.actual_exposure?.day_over_limit) items.push(['alert', `這個投注日已下注 ${pct(d.actual_exposure.day_fraction)}，超過上限 ${pct(d.actual_exposure.max_day_fraction, 0)}；剩餘 0（不修改已下注紀錄）。`]);
+    if (d.actual_exposure?.incomplete) items.push(['資料不完整', '實際下注紀錄有缺漏，已下注比例可能低估，暫停新的可下額度。']);
+    if (d.actual_exposure?.day_over_limit) items.push(['超過上限', `這個投注日已下注 ${pct(d.actual_exposure.day_fraction)}，超過上限 ${pct(d.actual_exposure.max_day_fraction, 0)}；剩餘 0（不修改已下注紀錄）。`]);
     if (d.system_health?.overall === 'degraded') items.push(['', '部分資料來源異常，頁尾「資料新不新鮮」列出是哪些來源。']);
     const draft = draftNotice(d);
     banner.innerHTML = draft || items.length
-      ? `<ul class="dc-warn">${draft}${items.map(([c, m]) => `<li${c ? ' class="is-alert"' : ''}>${m}</li>`).join('')}</ul>` : '';
+      ? `<ul class="dc-warn">${draft}${items.map(([c, m]) => `<li>${c ? `${NBA.alertTag(c)} ` : ''}${m}</li>`).join('')}</ul>` : '';
   }
 
   /** 找得到對應機會的草稿才回傳（先比 id，再比穩定鍵）；其他 betting day 的草稿回傳 null */
@@ -176,7 +178,7 @@
     else { big = e.remaining_day_amount == null ? '—' : Math.round(Number(e.remaining_day_amount)).toLocaleString('en-US'); sub = `元，可用資金 ${esc(yuan(b.available_bankroll))}`; }
     const used = Number(e.day_cap_used_share);
     const meter = e.day_fraction != null ? `
-      <div class="dc-meter${e.day_over_limit ? ' is-over' : ''}" role="img" aria-label="${esc(`這個投注日已用 ${pct(e.day_fraction)}，上限 ${pct(e.max_day_fraction, 0)}${valid ? '' : '（上次計算）'}`)}">
+      <div class="dc-meter" role="img" aria-label="${esc(`這個投注日已用 ${pct(e.day_fraction)}，上限 ${pct(e.max_day_fraction, 0)}${valid ? '' : '（上次計算）'}`)}">
         <span style="width:${Number.isFinite(used) ? Math.min(100, Math.max(0, used * 100)).toFixed(1) : 0}%"></span>
       </div>
       <div class="dc-cap-foot"><span>已用 ${pct(e.day_fraction, 0)}，上限 ${pct(e.max_day_fraction, 0)}${valid ? '' : '（上次計算）'}</span>${valid && e.max_bet_amount != null ? `<span>單筆上限 ${esc(yuan(e.max_bet_amount))}</span>` : ''}</div>` : '';
@@ -428,17 +430,18 @@
     if (!h) { healthEl.innerHTML = ''; return; }
     const items = NBA.freshnessComponents(h).map((c) => {
       const bad = ['error', 'blocked', 'stale'].includes(c.status);
-      const when = c.last_successful_update ? `，${ago(c.last_successful_update)}` : '';
-      return `<li class="dc-fresh-item${bad ? ' is-alert' : ''}">
+      const state = HEALTH_ZH[c.status] || c.status;
+      const when = c.last_successful_update ? ago(c.last_successful_update) : '';
+      return `<li class="dc-fresh-item">
         <span class="dc-fresh-name">${esc(HEALTH_LABEL[c.key] || c.label)}</span>
-        <span class="dc-fresh-state">${esc(HEALTH_ZH[c.status] || c.status)}${esc(when)}</span>
+        <span class="dc-fresh-state">${bad ? `${NBA.alertTag(state)} ${esc(when)}` : esc([state, when].filter(Boolean).join('，'))}</span>
         ${c.detail ? `<span class="dc-fresh-detail">${esc(c.detail)}</span>` : ''}
       </li>`;
     }).join('');
     // overall 為 degraded 時列出原因：not_configured 與上面四項以外的來源不會出現在清單裡，不列出會找不到是哪一個
     const causes = NBA.healthCauses(h);
     const causeLine = causes.length
-      ? `<p class="dc-fresh-cause"><strong>造成「部分資料來源異常」的是：</strong>${causes.map((c) => `${esc(c.name)}（${esc(c.state)}）`).join('、')}</p>`
+      ? `<p class="dc-fresh-cause">${NBA.alertTag('異常')} <strong>造成「部分資料來源異常」的是：</strong>${causes.map((c) => `${esc(c.name)}（${esc(c.state)}）`).join('、')}</p>`
       : '';
     healthEl.innerHTML = `<ul class="dc-fresh">${items}</ul>${causeLine}<p class="p-note"><a href="/status">完整系統狀態</a></p>`;
   }
@@ -531,7 +534,7 @@
       </form>
     </div>`;
     const form = $('rec-form');
-    const say = (kind, text) => { const m = $('rec-msg'); m.className = `rec-msg${kind ? ` is-${kind}` : ''}`; m.textContent = text; };
+    const say = (kind, text) => NBA.showMessage($('rec-msg'), 'rec-msg', kind, text);
     const close = () => {
       modalRoot.innerHTML = '';
       setBackgroundInert(false);
@@ -712,7 +715,7 @@
         headlineEl.textContent = '讀不到決策資料';
         ledeEl.textContent = '';
         setCta('refresh');
-        gamesEl.innerHTML = `<div class="p-error" role="alert"><p><strong>決策中心沒有載入。</strong>伺服器回應：${esc(e.message || String(e))}。讀不到時不顯示任何額度；請稍後重試，持續失敗請看<a href="/status">系統狀態</a>。</p>
+        gamesEl.innerHTML = `<div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>決策中心沒有載入。</strong>伺服器回應：${esc(e.message || String(e))}。讀不到時不顯示任何額度；請稍後重試，持續失敗請看<a href="/status">系統狀態</a>。</p>
           <button type="button" class="p-btn" data-act="refresh">重試</button></div>`;
       }
     }

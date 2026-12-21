@@ -156,8 +156,8 @@
       if (!crossing.length) return '<span class="gr-muted">沒有過線</span>';
       const best = crossing[0];
       const stale = NBA.isStaleQuote(best.outcome);
-      const notes = [stale ? '<span class="gr-stale">賠率過舊</span>' : '', crossing.length > 1 ? `等 ${crossing.length} 個` : ''].filter(Boolean);
-      const more = notes.length ? `<span class="gr-more">${notes.join('，')}</span>` : '';
+      const notes = [stale ? NBA.alertTag('賠率過舊') : '', crossing.length > 1 ? `等 ${crossing.length} 個` : ''].filter(Boolean);
+      const more = notes.length ? `<span class="gr-more">${notes.join(' ')}</span>` : '';
       return `<span class="x-pill${stale ? ' x-pill-stale' : ''}">${esc(best.option)} <span class="p-num">${NBA.signedPct(best.outcome.ev_per_unit)}</span></span>${more}`;
     }
     const raw = Object.values(g.odds?.twsport || {}).some((v) => v);
@@ -169,9 +169,10 @@
     const pred = NBA.predictedScore(g);
     const actual = hasActual(g);
     const sc = actual ? { away: g.score.away, home: g.score.home } : pred;
-    // 大比分的深色跟著比分高的一邊；勝率和比分偶爾指向不同隊（SPEC §14.2）
-    const lead = sc ? (sc.home >= sc.away ? 'home' : 'away') : fav?.side;
-    const num = (v) => (v == null ? '—' : actual ? String(v) : fixed1(v));
+    // 整數相同時兩邊都深；不同時深色跟著勝率較高的一邊（phase-8 SPEC §8.2）
+    const lead = NBA.scoreLead(sc, fav, actual);
+    const isLead = (side) => lead === side || lead === 'both';
+    const num = (v) => (v == null ? '—' : String(actual ? v : NBA.wholeScore(v)));
     let bar = '';
     if (fav) {
       const w = (fav.prob - 0.5) * 100;
@@ -182,11 +183,11 @@
       <button type="button" class="gr-row" aria-expanded="false" data-toggle="${g.id}">
         <span class="gr-time p-num">${showTime ? NBA.tpe(g.date_utc, false) : ''}</span>
         <span class="gr-teams">
-          <span class="gr-name gr-name-away${lead === 'away' ? ' is-lead' : ''}">${esc(NBA.teamShort(g.away))}</span>
-          <span class="gr-num${lead === 'away' ? ' is-lead' : ''}">${num(sc?.away)}</span>
+          <span class="gr-name gr-name-away${isLead('away') ? ' is-lead' : ''}">${esc(NBA.teamShort(g.away))}</span>
+          <span class="gr-num${isLead('away') ? ' is-lead' : ''}">${num(sc?.away)}</span>
           <span class="gr-sep p-num" aria-hidden="true">:</span>
-          <span class="gr-num gr-num-home${lead === 'home' ? ' is-lead' : ''}">${num(sc?.home)}</span>
-          <span class="gr-name${lead === 'home' ? ' is-lead' : ''}">${esc(NBA.teamShort(g.home))}</span>
+          <span class="gr-num gr-num-home${isLead('home') ? ' is-lead' : ''}">${num(sc?.home)}</span>
+          <span class="gr-name${isLead('home') ? ' is-lead' : ''}">${esc(NBA.teamShort(g.home))}</span>
         </span>
         <span class="gr-lean" aria-hidden="true"><span class="gr-lean-axis"></span>${bar}</span>
         <span class="gr-fav">${fav ? `<span>${esc(NBA.teamShort(fav.team))}</span> <span class="p-num">${pctFmt(fav.prob)}</span>` : '<span class="gr-muted">還沒有預測</span>'}</span>
@@ -196,10 +197,7 @@
   }
 
   function bigScore(v, actual) {
-    if (v == null) return '—';
-    if (actual) return esc(String(v));
-    const [i, d] = Number(v).toFixed(1).split('.');
-    return `${i}<span class="gr-big-dec">.${d}</span>`;
+    return v == null ? '—' : esc(String(actual ? v : NBA.wholeScore(v)));
   }
 
   function scoreColumn(g) {
@@ -207,12 +205,13 @@
     const pred = NBA.predictedScore(g);
     const actual = hasActual(g);
     const sc = actual ? { away: g.score.away, home: g.score.home } : pred;
-    // 大比分的深色跟著比分高的一邊；勝率和比分偶爾指向不同隊（SPEC §14.2）
-    const lead = sc ? (sc.home >= sc.away ? 'home' : 'away') : fav?.side;
+    // 整數相同時兩邊都深；不同時深色跟著勝率較高的一邊（phase-8 SPEC §8.2）
+    const lead = NBA.scoreLead(sc, fav, actual);
+    const isLead = (side) => lead === side || lead === 'both';
     const team = (side, tag) => `
       <div class="gr-team">
-        <span class="gr-team-name"><span class="gr-team-tag">${tag}</span><span class="gr-team-zh${lead === side ? ' is-lead' : ''}">${esc(NBA.teamShort(g[side]))}</span></span>
-        <span class="gr-big${lead === side ? ' is-lead' : ''}">${bigScore(sc?.[side], actual)}</span>
+        <span class="gr-team-name"><span class="gr-team-tag">${tag}</span><span class="gr-team-zh${isLead(side) ? ' is-lead' : ''}">${esc(NBA.teamShort(g[side]))}</span></span>
+        <span class="gr-big${isLead(side) ? ' is-lead' : ''}">${bigScore(sc?.[side], actual)}</span>
       </div>`;
     const state = actual || g.status !== 'scheduled'
       ? `<p class="gr-state">${esc(STATUS_TEXT[g.status] || g.status)}${pred ? `　預測 <span class="p-num">${fixed1(pred.away)} : ${fixed1(pred.home)}</span>` : ''}</p>`
@@ -330,7 +329,7 @@
     ledeEl.textContent = '';
     toolbarEl.hidden = true;
     listEl.innerHTML = `<div class="p-error" role="alert">
-      <p><strong>${esc(md(date))} 的賽事沒有載入。</strong>伺服器回應：${esc(e.message || String(e))}。可能是網路或伺服器暫時異常，請稍後重試；持續失敗請看<a href="/status">系統狀態</a>。</p>
+      <p>${NBA.alertTag('錯誤')} <strong>${esc(md(date))} 的賽事沒有載入。</strong>伺服器回應：${esc(e.message || String(e))}。可能是網路或伺服器暫時異常，請稍後重試；持續失敗請看<a href="/status">系統狀態</a>。</p>
       <button type="button" class="p-btn" data-retry>重試</button>
     </div>`;
   }
@@ -391,7 +390,7 @@
         <h2 id="model-recent-title" class="gp-model-title">模型最近準不準</h2>
         <p class="gp-model-big"><span class="gp-model-pct p-num">${pctFmt(wl.accuracy)}</span><span>近 ${esc(wl.n)} 場命中率</span></p>
         <p class="p-note">${brier}${say}</p>
-        ${row.stale ? `<p class="p-note gp-model-stale">報告更新於 ${esc(NBA.tpe(row.generated_at))}，可能不是最新。</p>` : ''}
+        ${row.stale ? `<p class="p-note">${NBA.alertTag('過期')} 報告更新於 ${esc(NBA.tpe(row.generated_at))}，可能不是最新。</p>` : ''}
         <p class="p-note"><a href="/performance">看模型戰績</a></p>`;
       modelEl.hidden = false;
     } catch {

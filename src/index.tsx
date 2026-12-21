@@ -17,16 +17,19 @@ import decision from './routes/decision'
 import auth from './routes/auth'
 import pages from './pages/index'
 import twsportSync from './routes/twsport-sync'
+import { THEME_HEAD, THEME_SWITCH } from './lib/theme'
 
-
-/** 404／500 用的極簡頁：不經過共用外框（避免外框本身出錯），只載入 style.css，樣式同數據報風格 */
+/** 404／500 用的極簡頁：不經過共用外框（避免外框本身出錯），只載入 style.css 和顯示模式切換，樣式同數據報風格 */
 const escapeHtml = (v: string) =>
   v.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string)
 const plainPage = (title: string, body: string) => `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title} — NBA 預測平台</title><link href="/static/style.css" rel="stylesheet"></head>
+  <title>${title} — NBA 預測平台</title>
+  ${THEME_HEAD}
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg"><link href="/static/style.css" rel="stylesheet"></head>
   <body class="theme-paper"><main class="paper-wrap site-main plain-page">${body}
-  <p class="site-footer-note"><strong>模型輸出僅為機率參考，不保證獲利。</strong></p></main></body></html>`
+  <p class="site-footer-note"><strong>模型輸出僅為機率參考，不保證獲利。</strong></p>
+  ${THEME_SWITCH}</main><script src="/static/js/theme.js"></script></body></html>`
 
 const app = new Hono<{ Bindings: AppBindings }>()
 
@@ -51,6 +54,7 @@ app.onError((err, c) => {
   return c.html(
     plainPage('伺服器錯誤', `<h1 class="p-h1">伺服器發生錯誤</h1>
       <p class="p-lede">這一頁暫時無法顯示。請稍後重新整理；一直失敗時請查看系統狀態。</p>
+      <p><span class="p-alert">錯誤</span> 伺服器回應：</p>
       <pre class="plain-error">${escapeHtml(message)}</pre>
       <p><a class="p-btn" href="/status">看系統狀態</a></p>`),
     500

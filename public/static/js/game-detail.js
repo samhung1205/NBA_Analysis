@@ -47,25 +47,22 @@
     return `<h1 class="p-h1 gd-h1">${esc(h.line1)}${rest}</h1>`;
   }
 
-  function bigNum(v, actual) {
-    if (v == null) return '—';
-    if (actual) return esc(String(v));
-    const [i, dec] = Number(v).toFixed(1).split('.');
-    return `${i}<span class="gd-big-dec">.${dec}</span>`;
-  }
+  /** 大比分：實際比分照原值，預測比分只到整數 */
+  const bigNum = (v, actual) => (v == null ? '—' : String(actual ? v : NBA.wholeScore(v)));
 
   function scoreboard(g) {
     const fav = NBA.favorite(g);
     const pred = NBA.predictedScore(g);
     const actual = NBA.hasActualScore(g);
     const sc = actual ? { away: g.score.away, home: g.score.home } : pred;
-    // 大比分的深色跟著比分高的一邊；勝率和比分偶爾指向不同隊（SPEC §14.2）
-    const lead = sc ? (sc.home >= sc.away ? 'home' : 'away') : fav?.side;
+    // 整數相同時兩邊都深；不同時深色跟著勝率較高的一邊（phase-8 SPEC §8.2）
+    const lead = NBA.scoreLead(sc, fav, actual);
+    const isLead = (side) => lead === side || lead === 'both';
     const team = (side, tag) => `
-      <div class="gd-team gd-team-${side}${lead === side ? ' is-lead' : ''}">
+      <div class="gd-team gd-team-${side}${isLead(side) ? ' is-lead' : ''}">
         <span class="gd-team-tag">${tag}</span>
         <span class="gd-team-name">${esc(NBA.teamName(g[side]))}</span>
-        <span class="gd-big" ${sc?.[side] == null ? '' : `aria-label="${actual ? '比分' : '預測'} ${esc(fixedOrInt(sc[side], actual))}"`}>${bigNum(sc?.[side], actual)}</span>
+        <span class="gd-big" ${sc?.[side] == null ? '' : `aria-label="${actual ? '比分' : '預測'} ${esc(bigNum(sc[side], actual))}"`}>${esc(bigNum(sc?.[side], actual))}</span>
       </div>`;
     const sub = actual && pred
       ? `<p class="gd-sub">賽前預測 <span class="p-num">${fixed1(pred.away)} : ${fixed1(pred.home)}</span></p>`
@@ -87,7 +84,6 @@
     }
     return `<div class="gd-teams">${team('away', '客')}${team('home', '主')}</div>${sub}${prob}`;
   }
-  const fixedOrInt = (v, actual) => (actual ? String(v) : Number(v).toFixed(1));
 
   /* --------------------------- 跟台彩比 --------------------------- */
   function oddsNote(g) {
@@ -282,7 +278,8 @@
         <caption class="sr-only">逐節與半場比分${notPlayed ? '（未開賽，實際比分以「—」表示）' : ''}</caption>
         <thead><tr><th scope="col">隊伍</th><th scope="col" class="t-num">第 1 節</th><th scope="col" class="t-num">第 2 節</th><th scope="col" class="t-num">第 3 節</th><th scope="col" class="t-num">第 4 節</th><th scope="col" class="t-num">延長</th><th scope="col" class="t-num">上半場</th><th scope="col" class="t-num">下半場</th><th scope="col" class="t-num">全場</th></tr></thead>
         <tbody>${actual('away')}${actual('home')}${pred('away')}${pred('home')}</tbody>
-      </table></div>`;
+      </table></div>
+      ${p ? `<p class="p-note">${esc(NBA.marginText(g))}</p>` : ''}`;
   }
 
   const PRICING_STATUS = {
@@ -384,7 +381,7 @@
       </div>
       <div class="gd-chart"><canvas id="odds-chart" role="img" aria-label="盤口變動圖">盤口變動圖</canvas></div>
       <p id="chart-empty" class="p-body" hidden>這個玩法沒有盤口快照。</p>
-      <p id="chart-error" class="p-error" hidden></p>`;
+      <div id="chart-error" class="p-error" role="alert" hidden></div>`;
   }
 
   function injuryTable(d) {
@@ -465,6 +462,20 @@
   let series = null;
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
+  /** 圖表顏色一律從 CSS 變數讀取；深淺改變時只換色，保留圖例目前的開關 */
+  function paintChart({ data, options }) {
+    const ink = cssVar('--ink'); const weak = cssVar('--bar-weak'); const line = cssVar('--line'); const muted = cssVar('--muted'); const paper = cssVar('--paper');
+    for (const ds of data.datasets) ds.borderColor = ds.backgroundColor = ds.book === '台彩' ? ink : weak;
+    for (const axis of Object.values(options.scales)) { axis.ticks.color = muted; axis.grid.color = line; axis.border = { color: line }; }
+    options.plugins.legend.labels.color = ink;
+    Object.assign(options.plugins.tooltip, { backgroundColor: paper, borderColor: ink, titleColor: ink, bodyColor: ink });
+  }
+  document.addEventListener('nba:themechange', () => {
+    if (!chart) return;
+    paintChart(chart.config);
+    chart.update('none');
+  });
+
   function drawChart(market) {
     const canvas = document.getElementById('odds-chart');
     const empty = document.getElementById('chart-empty');
@@ -474,7 +485,6 @@
     canvas.parentElement.hidden = !list.length;
     empty.hidden = !!list.length;
     if (!list.length) return;
-    const ink = cssVar('--ink'); const weak = cssVar('--bar-weak'); const line = cssVar('--line'); const muted = cssVar('--muted');
     const numFont = cssVar('--font-num'); const textFont = cssVar('--font-text');
     const books = [...new Set(list.map((s) => (s.source === 'twsport' ? '台彩' : s.bookmaker || s.source)))];
     canvas.setAttribute('aria-label', `盤口變動圖：${books.join('、')}，共 ${list.length} 條序列`);
@@ -488,8 +498,6 @@
         book: tw ? '台彩' : s.bookmaker || s.source,
         sideLabel,
         data: s.points.map((p) => ({ x: p.t, y: p[key] })),
-        borderColor: tw ? ink : weak,
-        backgroundColor: tw ? ink : weak,
         borderWidth: tw ? 3 : 1.5,
         borderDash: dashed ? [5, 4] : [],
         tension: 0.2,
@@ -503,7 +511,7 @@
     // 台彩畫在最上層
     datasets.sort((a, b) => (a.book === '台彩') - (b.book === '台彩'));
     const labels = [...new Set(list.flatMap((s) => s.points.map((p) => p.t)))].sort();
-    chart = new window.Chart(canvas, {
+    const config = {
       type: 'line',
       data: { labels, datasets },
       options: {
@@ -512,13 +520,13 @@
         animation: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false : undefined,
         interaction: { mode: 'nearest', intersect: false },
         scales: {
-          x: { ticks: { color: muted, font: { family: numFont, size: 12 }, callback(v) { return NBA.tpe(this.getLabelForValue(v)); } }, grid: { color: line } },
-          y: { ticks: { color: muted, font: { family: numFont, size: 12 } }, grid: { color: line } },
+          x: { ticks: { font: { family: numFont, size: 12 }, callback(v) { return NBA.tpe(this.getLabelForValue(v)); } }, grid: {} },
+          y: { ticks: { font: { family: numFont, size: 12 } }, grid: {} },
         },
         plugins: {
           legend: {
             labels: {
-              color: ink, font: { family: textFont, size: 13 }, boxWidth: 14,
+              font: { family: textFont, size: 13 }, boxWidth: 14,
               // 每個群組（台彩／國際盤，獨贏再分主客）只出現一次
               filter: (item, data) => data.datasets.findIndex((ds) => ds.legendGroup === data.datasets[item.datasetIndex].legendGroup) === item.datasetIndex,
             },
@@ -531,6 +539,7 @@
             },
           },
           tooltip: {
+            borderWidth: 2, cornerRadius: 0, titleFont: { family: textFont }, bodyFont: { family: textFont },
             callbacks: {
               title: (items) => (items[0] ? NBA.tpe(items[0].label) : ''),
               label: (ctx) => `${ctx.dataset.book}${ctx.dataset.sideLabel ? ` ${ctx.dataset.sideLabel}` : ''}：${ctx.parsed.y}`,
@@ -538,7 +547,9 @@
           },
         },
       },
-    });
+    };
+    paintChart(config);
+    chart = new window.Chart(canvas, config);
   }
 
   async function openMore(d) {
@@ -549,7 +560,7 @@
       series = (await NBA.get(`/api/odds/${gameId}`)).series || [];
     } catch (e) {
       series = null;
-      if (errEl) { errEl.hidden = false; errEl.textContent = `盤口變動讀取失敗：${e.message || e}。收合再打開「完整資料」可以重試。`; }
+      if (errEl) { errEl.hidden = false; errEl.innerHTML = `<p>${NBA.alertTag('錯誤')} <strong>盤口變動沒有載入。</strong>伺服器回應：${esc(e.message || String(e))}。收合再打開「完整資料」可以重試。</p>`; }
       return;
     }
     if (errEl) errEl.hidden = true;
@@ -603,7 +614,7 @@
       root.innerHTML = `<p class="gd-meta"><a href="/">回今日賽事</a></p>
         <h1 class="p-h1">讀不到這場比賽</h1>
         <div class="p-error" role="alert">
-          <p><strong>比賽資料沒有載入。</strong>伺服器回應：${esc(e.message || String(e))}。可能是網路或伺服器暫時異常，請稍後重試；持續失敗請看<a href="/status">系統狀態</a>。</p>
+          <p>${NBA.alertTag('錯誤')} <strong>比賽資料沒有載入。</strong>伺服器回應：${esc(e.message || String(e))}。可能是網路或伺服器暫時異常，請稍後重試；持續失敗請看<a href="/status">系統狀態</a>。</p>
           <button type="button" class="p-btn" id="gd-retry">重試</button>
         </div>`;
       document.getElementById('gd-retry').addEventListener('click', load);

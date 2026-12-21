@@ -82,7 +82,7 @@
     const state = $('ledger-state');
     const pendingState = bankroll?.summary_state && bankroll.summary_state.status !== 'current';
     state.hidden = !pendingState;
-    state.textContent = pendingState ? '剛有異動，約一分鐘內更新。' : '';
+    state.innerHTML = pendingState ? `${NBA.alertTag('更新中')} 剛有異動，約一分鐘內更新。` : '';
     $('ledger-headline').closest('.lg-hero-main').querySelector('.lg-note')?.remove();
     if (p && h.kind === 'settled') {
       $('ledger-stats').insertAdjacentHTML('afterend', `<p class="p-note lg-note">你的實際下注紀錄，不是模型策略的成績（可能包含手動、超額確認或舊版注單）。</p>`);
@@ -305,7 +305,6 @@
         <label class="rec-field"><span>作廢原因（必填；紀錄不會刪除，會保留稽核軌跡）</span>
           <input name="reason" type="text" maxlength="300" required class="inp" /></label>`,
       confirmText: '作廢這筆',
-      tone: 'danger',
       onConfirm: async (form) => {
         const reason = form.reason.value.trim();
         if (!reason) { form.reason.focus(); throw new Error('請填寫作廢原因'); }
@@ -446,7 +445,7 @@
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const msg = $('form-msg');
-      const say = (kind, text) => { msg.className = `rec-msg${kind ? ` is-${kind}` : ''}`; msg.textContent = text; };
+      const say = (kind, text) => NBA.showMessage(msg, 'rec-msg', kind, text);
       const fail = (text, el) => { say('error', text); el && el.focus(); };
       const odds = Number(form.odds.value);
       const stake = Number(form.stake.value);
@@ -502,7 +501,7 @@
 
   function renderBankrollTables() {
     if (!bankroll || bankroll.status === 'unavailable') {
-      tablesEl.innerHTML = bankroll ? '<div class="p-error" role="alert"><p><strong>策略資金資料表還沒建立。</strong>需要先套用 migration 0008。</p></div>' : '';
+      tablesEl.innerHTML = bankroll ? `<div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>策略資金資料表還沒建立。</strong>需要先套用 migration 0008。</p></div>` : '';
       return;
     }
     if (!bankroll.configured) {
@@ -556,7 +555,7 @@
       </div>
       <label class="rec-field"><span>原因（調整、沖銷必填）</span><input name="reason" type="text" maxlength="300" class="inp" /></label>
       <button type="submit" class="p-btn-primary lg-submit">${first ? '建立資金' : '送出異動'}</button>
-      <p id="entry-msg" class="rec-msg${brFlash ? (brFlash.ok ? ' is-ok' : ' is-error') : ''}" role="status">${brFlash ? esc(brFlash.text) : ''}</p>
+      <p id="entry-msg" class="rec-msg${brFlash ? (brFlash.ok ? ' is-ok' : ' is-error') : ''}" role="status">${brFlash ? `${brFlash.ok ? '' : `${NBA.alertTag('錯誤')} `}${esc(brFlash.text)}` : ''}</p>
       <p class="p-note">金額一律填正數，方向由類型決定；手動調整可以是負數。提出、調整、沖銷會先請你確認。</p>
     </form>`;
     brFlash = null;
@@ -571,7 +570,7 @@
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const msg = $('entry-msg');
-      const fail = (text, el) => { msg.className = 'rec-msg is-error'; msg.textContent = text; el && el.focus(); };
+      const fail = (text, el) => { NBA.showMessage(msg, 'rec-msg', 'error', text); el && el.focus(); };
       const t = form.entry_type.value;
       const reason = form.reason.value.trim();
       const payload = { entry_type: t, reason: reason || null, client_request_id: requestId };
@@ -608,7 +607,6 @@
               ${reason ? `<div><dt>原因</dt><dd>${esc(reason)}</dd></div>` : ''}
             </dl><p class="p-note">紀錄不可修改或刪除；錯了只能再沖銷。</p>`,
           confirmText: `確認${TYPE[t]}`,
-          tone: t === 'withdrawal' ? 'danger' : 'primary',
           onConfirm: send,
         });
         return;
@@ -627,12 +625,12 @@
       inactiveBets = d.bets || [];
     } catch (e) {
       inactiveBets = [];
-      betsRoot.innerHTML = `<div class="p-error" role="alert"><p><strong>已作廢的紀錄沒有載入。</strong>${esc(e.message)}</p></div>`;
+      betsRoot.innerHTML = `<div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>已作廢的紀錄沒有載入。</strong>${esc(e.message)}</p></div>`;
     }
   }
 
   function showError(where, text) {
-    return `<div class="p-error" role="alert"><p><strong>${esc(where)}沒有載入。</strong>伺服器回應：${esc(text)}。請稍後重試。</p>
+    return `<div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>${esc(where)}沒有載入。</strong>伺服器回應：${esc(text)}。請稍後重試。</p>
       <button type="button" class="p-btn" data-retry>重試</button></div>`;
   }
 

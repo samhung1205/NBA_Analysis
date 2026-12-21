@@ -80,10 +80,10 @@ test('已開賽的比賽不標過線', () => {
   assert.equal(NBA.gameHasCrossing(game({ markets })), true)
   assert.equal(NBA.gameHasCrossing(game({ markets, status: 'live' })), false)
 })
-test('標籤：過線實心、盤口過舊改外框、其他為灰色數字', () => {
+test('標籤：過線實心、盤口過舊改紅框加「賠率過舊」警示標籤、其他為灰色數字', () => {
   const o = outcome('home', { ev_per_unit: 0.065, sizing: { qualification_status: 'stale_quote' } })
   assert.equal(NBA.crossState(o, NBA.isStaleQuote(o)), 'stale')
-  assert.match(NBA.crossTag(o, { stale: true }), /x-tag-stale/)
+  assert.match(NBA.crossTag(o, { stale: true }), /x-tag-stale.*<span class="p-alert">賠率過舊<\/span>/)
   assert.equal(NBA.crossState(outcome('home', { ev_per_unit: 0.065 }), false), 'cross')
   assert.match(NBA.crossTag(outcome('home', { ev_per_unit: -0.014 })), /x-ev">−1\.4%/)
 })
@@ -112,7 +112,7 @@ console.log('\n▌結論句順序（SPEC §5.5）')
 test('1 沒有預測 → 2 沒盤口五五波 → 3 沒盤口 → 4 有過線 → 5 沒有過線', () => {
   assert.equal(NBA.gameHeadline(game({ pred: false })), '還沒有模型預測。')
   assert.equal(NBA.gameHeadline(game({ hwp: 0.52 })), '幾乎五五波，模型只略偏騎士。')
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.70 })), '模型看好騎士，預測贏 4.1 分。')
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.70 })), '模型看好騎士，勝率 70.0%。')
   const cross = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
   // 勝率不到 55% 時首頁也先說五五波，和單場頁一致（REVIEW-0-7 B7）
   assert.equal(NBA.gameHeadline(game({ hwp: 0.52, markets: cross })), '幾乎五五波，過線的是上半場大小 小\u00A0115.5。')
@@ -162,10 +162,10 @@ test('單場大標依序：已開賽或結束 → 沒預測 → 沒台彩定價 
   assert.equal(NBA.matchupHeadline(finNoPred).text, '騎士贏 7 分，這場沒有模型預測')
   const fin = { ...game({ hwp: 0.3, status: 'final' }), score: { home: 101, away: 110 } }
   deq({ ...NBA.matchupHeadline(fin) }, { line1: '馬刺贏 9 分', pre: '模型賽前看好馬刺，結果相符', red: '', post: '', text: '馬刺贏 9 分，模型賽前看好馬刺，結果相符' })
-  assert.equal(NBA.matchupHeadline(game({ hwp: 0.7 })).text, '模型看騎士贏 4.1 分，台彩還沒開盤')
-  // 勝率看好馬刺、預測比分卻是騎士領先：兩個模型不一致時不寫分數（SPEC §14.2）
+  assert.equal(NBA.matchupHeadline(game({ hwp: 0.7 })).text, '模型看好騎士，台彩還沒開盤')
+  // 勝率看好馬刺、預測比分卻是騎士領先：以勝率為準，大標不寫分差（phase-8 SPEC §8.2）
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.3 })).text, '模型看好馬刺，台彩還沒開盤')
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.3 })), '模型看好馬刺。')
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.3 })), '模型看好馬刺，勝率 70.0%。')
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.3, twsport: { ml: { home_odds: 1.8 } } })).pre, '台彩盤口還沒定價')
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.52 })).line1, '幾乎五五波，模型只略偏騎士')
   const one = [market('ml', [outcome('home'), outcome('away')]), market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
@@ -416,6 +416,112 @@ test('對話框 Esc：焦點在展開的選項上時只收選單，不關對話�
   assert.equal(NBA.isEscape({ key: 'Escape', target: at('input') }), true)
   assert.equal(NBA.isEscape({ key: 'Escape', target: at('option') }), false)
   assert.equal(NBA.isEscape({ key: 'Enter', target: at('input') }), false)
+})
+
+console.log('\n▌大比分整數（phase-8 SPEC §8.2）')
+test('先取一位小數再取整數，0.5 進位；沒有值回傳 null', () => {
+  for (const [v, want] of [[49.2 + 49.3, 99], [53.8 + 55.6, 109], [115.1, 115], [109.5, 110], [113.4, 113]]) assert.equal(NBA.wholeScore(v), want, String(v))
+  assert.equal(NBA.wholeScore(null), null); assert.equal(NBA.wholeScore(undefined), null)
+})
+test('深淺：整數相同兩邊都深；不同時跟著勝率，不跟著比分', () => {
+  const home = { side: 'home' }; const away = { side: 'away' }
+  assert.equal(NBA.scoreLead({ home: 110.4, away: 109.6 }, home), 'both') // 差 0.8，但都顯示 110
+  assert.equal(NBA.scoreLead({ home: 115, away: 110 }, home), 'home')
+  assert.equal(NBA.scoreLead({ home: 112, away: 110 }, away), 'away') // 比分主隊高、勝率客隊高
+  assert.equal(NBA.scoreLead({ home: 108, away: 110 }, null), 'away') // 沒有勝率才看分數
+  assert.equal(NBA.scoreLead(null, home), 'home'); assert.equal(NBA.scoreLead(null, null), null)
+})
+test('實際比分看分數，不看勝率', () => {
+  assert.equal(NBA.scoreLead({ home: 101, away: 110 }, { side: 'home' }, true), 'away')
+  assert.equal(NBA.scoreLead({ home: 100, away: 100 }, { side: 'home' }, true), 'both')
+})
+test('預測分差留在「完整資料」，一位小數；單場大標只有一個過線時不寫分差', () => {
+  assert.equal(NBA.marginText(game()), '預測分差：騎士多 4.1 分。')
+  assert.equal(NBA.marginText(game({ pred: false })), '')
+  const one = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
+  assert.equal(NBA.matchupHeadline(game({ hwp: 0.7, markets: one })).text, '模型看好騎士，但只有上半場大小 小\u00A0115.5過線')
+})
+
+console.log('\n▌警示標籤與紅色（phase-8 SPEC §8.1）')
+const root = new URL('../', import.meta.url)
+const css = await readFile(new URL('public/static/style.css', root), 'utf8')
+test('錯誤訊息加「錯誤」標籤並跳脫內容；其他訊息只有文字', () => {
+  const el = {}
+  NBA.showMessage(el, 'rec-msg', 'error', '<b>壞了</b>')
+  assert.equal(el.className, 'rec-msg is-error'); assert.equal(el.innerHTML, '<span class="p-alert">錯誤</span> &lt;b&gt;壞了&lt;/b&gt;')
+  const ok = {}
+  NBA.showMessage(ok, 'rec-msg', '', '送出中…')
+  deq(ok, { className: 'rec-msg', textContent: '送出中…' })
+})
+test('--red 只出現在過線的樣式；--alert 只出現在警示標籤', () => {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2]])
+  const using = (name) => rules.filter(([, body]) => body.includes(`var(${name})`)).map(([sel]) => sel)
+  deq(using('--red'), ['.p-red', '.x-table tr.is-cross .t-model', '.x-chart.is-cross .x-seg', '.x-chart.is-cross .x-dot', '.x-tag', '.x-tag-stale',
+    '.x-pill', '.x-pill-stale', '.x-legend-dot.is-cross', '.gd-halves td.t-num.p-red'])
+  deq(using('--alert'), ['.p-alert'])
+})
+
+console.log('\n▌夜間版（phase-8 SPEC §8.3）')
+const tokens = (re, name) => {
+  const m = css.match(re); assert.ok(m, name)
+  return Object.fromEntries([...m[1].matchAll(/([\w-]+):\s*([^;]+);/g)].map((x) => [x[1], x[2].trim()]))
+}
+const light = tokens(/^:root \{([^}]*)\}/m, '淺色')
+const autoDark = tokens(/@media screen and \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\) \{([^}]*)\}/, '自動夜間')
+const manualDark = tokens(/@media screen \{\s*:root\[data-theme="dark"\] \{([^}]*)\}/, '手動夜間')
+test('兩段夜間 token 的值相同，淺色和夜間的 token 名稱一致', () => {
+  deq(manualDark, autoDark)
+  deq(Object.keys(light), Object.keys(autoDark))
+  assert.equal(light['color-scheme'], 'light'); assert.equal(autoDark['color-scheme'], 'dark')
+})
+test('文字對比至少 4.5:1，落後方大比分與框線至少 3:1', () => {
+  const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i], 0)
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+  for (const t of [light, autoDark]) {
+    for (const [fg, bg] of [['ink', 'paper'], ['ink', 'selected'], ['ink', 'field'], ['muted', 'paper'], ['muted', 'selected'], ['muted', 'field'], ['red', 'paper'], ['red', 'selected'],
+      ['on-ink', 'ink'], ['on-ink', 'muted'], ['on-red', 'red'], ['on-alert', 'alert']]) assert.ok(ratio(t[`--${fg}`], t[`--${bg}`]) >= 4.5, `${fg}/${bg}`)
+    for (const [fg, bg] of [['score-dim', 'paper'], ['field-line', 'paper']]) assert.ok(ratio(t[`--${fg}`], t[`--${bg}`]) >= 3, `${fg}/${bg}`)
+  }
+})
+
+const { THEME_HEAD, THEME_SWITCH } = await import('../src/lib/theme.ts')
+const help = await readFile(new URL('public/static/twsport-sync-help.html', root), 'utf8')
+const { readdir } = await import('node:fs/promises')
+const files = (await Promise.all(['src', 'public/static'].map(async (d) => (await readdir(new URL(d, root), { recursive: true }))
+  .filter((f) => /\.(ts|tsx|js|css|html|svg)$/.test(f)).map((f) => `${d}/${f}`)))).flat()
+const sources = await Promise.all(files.map(async (f) => [f, await readFile(new URL(f, root), 'utf8')]))
+test('token 定義以外沒有寫死的色碼（例外：theme-color 的兩個值、favicon.svg）', () => {
+  const COLOR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|lab)\(/gi
+  const bad = []
+  for (const [f, raw] of sources) {
+    if (f.endsWith('favicon.svg')) continue
+    let text = raw.replace(/<meta name="theme-color"[^>]*>/g, '').replace(/&#\d+;/g, '')
+    if (f.endsWith('style.css')) text = text.replace(/^:root \{[^}]*\}/m, '').replace(/:root:not\(\[data-theme="light"\]\) \{[^}]*\}/, '').replace(/:root\[data-theme="dark"\] \{[^}]*\}/, '')
+    for (const m of text.matchAll(COLOR)) bad.push(`${f}: ${m[0]}`)
+  }
+  deq(bad, [])
+})
+test('theme-color 等於淺色與夜間的 --paper；說明頁的防閃白程式與切換控制項和其他頁相同', () => {
+  deq([...THEME_HEAD.matchAll(/content="([^"]+)"/g)].map((m) => m[1]), [light['--paper'], autoDark['--paper']])
+  assert.ok(help.includes(THEME_HEAD)); assert.ok(help.includes(THEME_SWITCH))
+  assert.ok(help.indexOf(THEME_HEAD) < help.indexOf('rel="stylesheet"'))
+})
+test('防閃白程式：只接受 light / dark，其他值與封鎖 localStorage 時是自動', () => {
+  const code = THEME_HEAD.match(/<script>([\s\S]*)<\/script>/)[1]
+  const run = (getItem) => {
+    const attrs = {}; const metas = { light: {}, dark: {} }
+    const doc = { documentElement: { setAttribute: (k, v) => { attrs[k] = v }, removeAttribute: (k) => { delete attrs[k] } },
+      querySelector: (q) => { const m = metas[q.match(/data-mode="(\w+)"/)[1]]; return { setAttribute: (k, v) => { m[k] = v } } } }
+    const win = { localStorage: { getItem } }
+    vm.runInNewContext(code, { window: win, document: doc })
+    return { theme: attrs['data-theme'], light: metas.light.media, dark: metas.dark.media }
+  }
+  deq(run(() => 'dark'), { theme: 'dark', light: 'not all', dark: 'all' })
+  deq(run(() => 'light'), { theme: 'light', light: 'all', dark: 'not all' })
+  const auto = { light: '(prefers-color-scheme: light)', dark: '(prefers-color-scheme: dark)' }
+  deq(run(() => null), auto); deq(run(() => 'sepia'), auto)
+  deq(run(() => { throw new Error('SecurityError') }), auto)
 })
 
 console.log(`\n${passed} passed`)

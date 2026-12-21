@@ -1,6 +1,6 @@
 /**
  * 系統狀態（SPEC §10）：各資料來源最後更新時間、失敗告警。
- * 異常的即時來源排最前面，該段標題線用 --alert。每分鐘自動刷新。
+ * 異常的即時來源排最前面，狀態欄用警示標籤。每分鐘自動刷新。
  */
 
 (function () {
@@ -22,16 +22,16 @@
   function row(s) {
     const issue = NBA.sourceIssue(s);
     const label = STATES[s.state] || HEALTH[s.health] || HEALTH.unknown;
-    const errCls = s.operational !== false && s.health === 'error' ? ' is-alert' : '';
+    const errTag = s.operational !== false && s.health === 'error' ? `${NBA.alertTag('錯誤')} ` : '';
     const notes = [
       s.detail ? `<span class="st-note">${esc(s.detail)}</span>` : '',
       s.action ? `<span class="st-note st-action">${esc(s.action)}</span>` : '',
-      s.last_error ? `<span class="st-note${errCls}">上次執行紀錄：${esc(s.last_error)}</span>` : '',
+      s.last_error ? `<span class="st-note">${errTag}上次執行紀錄：${esc(s.last_error)}</span>` : '',
     ].join('');
     return `<tr class="${issue ? 'is-issue' : ''}">
       <th scope="row"><span class="st-name">${esc(s.display_name || s.source_key)}</span>
         <span class="st-key"><code>${esc(s.source_key)}</code>${s.category ? `，${esc(CATEGORY[s.category] || s.category)}` : ''}</span>${notes}</th>
-      <td class="st-state${issue ? ' is-alert' : ''}" data-label="狀態">${esc(label)}</td>
+      <td class="st-state" data-label="狀態">${issue ? NBA.alertTag(label) : esc(label)}</td>
       <td data-label="最後成功">${esc(NBA.ago(s.age_minutes))}<span class="st-sub">${esc(NBA.tpe(s.last_success_at))}</span></td>
       <td data-label="預期間隔">${esc(interval(s.expected_interval_min))}</td>
       <td data-label="最後執行">${esc(NBA.tpe(s.last_attempt_at))}${s.next_poll_at ? `<span class="st-sub">下次 ${esc(NBA.tpe(s.next_poll_at))}</span>` : ''}</td>
@@ -39,9 +39,9 @@
     </tr>`;
   }
 
-  function group(id, title, list, alert) {
+  function group(id, title, list) {
     if (!list.length) return '';
-    return `<section class="p-section st-group${alert ? ' is-alert' : ''}" aria-labelledby="${id}">
+    return `<section class="p-section st-group" aria-labelledby="${id}">
       <h2 class="p-h2 st-h2" id="${id}">${esc(title)} <span class="p-num">${list.length}</span></h2>
       <div class="p-scroll" data-scroll-label="${esc(title)}">
         <table class="p-table st-table">
@@ -75,7 +75,6 @@
       NBA.setDataIssue(sources.some((s) => NBA.sourceIssue(s)));
       const h = NBA.statusHeadline(sources);
       headline.textContent = h.text;
-      headline.classList.toggle('is-alert', h.kind === 'issue');
       const live = sources.filter((s) => s.operational !== false);
       overall.innerHTML = `<dl class="st-facts">
           <div><dt>整體</dt><dd>${esc(HEALTH[d.overall] || HEALTH.unknown)}</dd></div>
@@ -90,14 +89,14 @@
         return;
       }
       const sorted = NBA.sortSources(sources);
-      root.innerHTML = group('st-g-issue', '需要處理', sorted.filter((s) => NBA.sourceIssue(s)), true)
-        + group('st-g-live', '即時來源', sorted.filter((s) => !NBA.sourceIssue(s) && s.operational !== false), false)
-        + group('st-g-hist', '歷史與未使用的來源', sorted.filter((s) => s.operational === false), false)
+      root.innerHTML = group('st-g-issue', '需要處理', sorted.filter((s) => NBA.sourceIssue(s)))
+        + group('st-g-live', '即時來源', sorted.filter((s) => !NBA.sourceIssue(s) && s.operational !== false))
+        + group('st-g-hist', '歷史與未使用的來源', sorted.filter((s) => s.operational === false))
         + HAR_HELP;
       loaded = true;
     } catch (e) {
       // 自動刷新失敗時保留上一份內容，只在上方說明
-      const err = `<div class="p-error" role="alert"><p><strong>系統狀態沒有載入。</strong>伺服器回應：${esc(e.message)}。${loaded ? '下面是上一次成功讀到的內容。' : ''}請稍後重試。</p>
+      const err = `<div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>系統狀態沒有載入。</strong>伺服器回應：${esc(e.message)}。${loaded ? '下面是上一次成功讀到的內容。' : ''}請稍後重試。</p>
         <button type="button" class="p-btn" data-retry>重試</button></div>`;
       if (loaded) {
         root.querySelector('.p-error')?.remove();

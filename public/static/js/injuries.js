@@ -65,7 +65,7 @@
       if (my !== seq) return;
       headline.textContent = '傷病申報沒有載入';
       summary.textContent = '';
-      root.innerHTML = `<div class="p-error" role="alert"><p><strong>讀取 ${esc(date)} 的傷病資料失敗。</strong>伺服器回應：${esc(e.message)}。請稍後重試。</p>
+      root.innerHTML = `<div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>讀取 ${esc(date)} 的傷病資料失敗。</strong>伺服器回應：${esc(e.message)}。請稍後重試。</p>
         <button type="button" class="p-btn" data-retry>重試</button></div>`;
     } finally {
       if (my === seq) root.setAttribute('aria-busy', 'false');

@@ -9,7 +9,7 @@
   const pwInput = form.querySelector('input[name="password"]');
   const pwLabel = document.getElementById('pw-label');
   let mode = 'login';
-  const say = (kind, text) => { msg.className = `rec-msg${kind ? ` is-${kind}` : ''}`; msg.textContent = text; };
+  const say = (kind, text) => NBA.showMessage(msg, 'rec-msg', kind, text);
 
   // 只允許站內相對路徑，避免 ?next= 被用來導向外部網站或 javascript:
   const next = NBA.safeNext(new URLSearchParams(location.search).get('next'));
