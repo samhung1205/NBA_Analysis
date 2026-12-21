@@ -11,6 +11,7 @@
  *   paper decision      games[].paper_decision（D.4 execution-v1 T-60；只對照，不是實際下注）
  *   actual bet          bets（使用者在外部下注後手動記錄；平台從不自動下注）
  */
+import { dbTimeMs } from './time'
 
 export const DECISION_VERSION = 'decision-v1'
 export const MATERIALIZATION_STALE_MS = 10 * 60 * 1000
@@ -219,7 +220,7 @@ export function readiness(rows: any[], now: number, extra: { bankroll: string; a
   for (const r of rows) by.set(r.source_key, r)
   const components = READINESS_COMPONENTS.map((c) => {
     const cands = c.sources.map((k) => by.get(k)).filter(Boolean)
-    const best = cands.sort((a, b) => String(b.last_success_at ?? '').localeCompare(String(a.last_success_at ?? '')))[0]
+    const best = cands.sort((a, b) => dbTimeMs(b.last_success_at) - dbTimeMs(a.last_success_at))[0]
     return {
       key: c.key,
       label: c.label,

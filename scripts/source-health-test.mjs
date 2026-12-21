@@ -1,6 +1,7 @@
 /** 來源狀態回歸：固定時鐘與公開 fixture，完全不連網或正式 DB。 */
 import assert from 'node:assert/strict'
 import { classifySource, refereeCadence } from '../src/lib/source-health.ts'
+import { readiness } from '../src/lib/decision.ts'
 import api from '../src/routes/api.ts'
 
 const NOW = Date.parse('2026-10-28T18:40:00+08:00')
@@ -107,6 +108,29 @@ await test('status API without sources does not claim healthy operation', async 
   const DB = { prepare: () => ({ bind() { return this }, async all() { return { results: [] } } }) }
   const body = await (await api.request('/system/status', {}, { DB })).json()
   assert.equal(body.overall, 'unknown')
+})
+
+// Postgres 回傳 Date、D1 回傳字串；Date 轉字串會以星期開頭（Thu > Sun > Mon），不能用文字排序選最新來源。
+const scheduleOf = (rows, now) => readiness(rows, now, { bankroll: 'healthy', actualExposure: 'healthy' })
+  .components.find(c => c.key === 'schedule')
+const MONDAY = Date.parse('2026-12-21T04:00:00Z')
+const scheduleRows = cast => [
+  row('espn', { last_status: 'warn', last_error: '1 天失敗', expected_interval_min: 1440, last_success_at: cast('2026-10-01T13:48:23Z') }),
+  row('nba_api', { last_status: 'warn', expected_interval_min: 1440, last_success_at: cast('2026-12-20T04:00:29Z') }),
+  row('nba_cdn', { expected_interval_min: 1440, last_success_at: cast('2026-12-21T03:57:43Z') }),
+]
+await test('decision readiness picks the latest schedule source from Postgres dates and D1 strings', () => {
+  for (const cast of [v => new Date(v), v => v]) {
+    const s = scheduleOf(scheduleRows(cast), MONDAY)
+    assert.equal(s.source_key, 'nba_cdn'); assert.equal(s.status, 'healthy')
+    assert.equal(new Date(s.last_successful_update).getTime(), Date.parse('2026-12-21T03:57:43Z'))
+  }
+})
+await test('decision readiness ignores never-successful sources and still reports a truly stale schedule', () => {
+  const rows = [row('nba_api', { last_success_at: null }), ...scheduleRows(v => new Date(v))]
+  assert.equal(scheduleOf(rows, MONDAY).source_key, 'nba_cdn')
+  const late = scheduleOf(rows, MONDAY + 5 * 86400000)
+  assert.equal(late.source_key, 'nba_cdn'); assert.equal(late.status, 'stale')
 })
 
 console.log(`\n${passed} passed`)

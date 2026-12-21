@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createSessionToken } from '../src/lib/auth.ts'
 import routes from '../src/routes/decision.ts'
+import { attachSizing } from '../src/lib/sizing.ts'
 import { renderSeed } from './render-seed.mjs'
 
 let passed = 0
@@ -221,6 +222,21 @@ await test('simultaneous withdrawals cannot spend the same materialized balance 
     f.request('/bankroll/entries', { entry_type: 'withdrawal', amount: 6000, client_request_id })))
   assert.deepEqual(results.map(r => r.status).sort(), [201, 409])
   assert.equal(f.one("SELECT COUNT(*) AS n FROM bankroll_ledger WHERE account_id = ? AND entry_type = 'withdrawal'", acc.id).n, 1)
+})
+
+await test('sizing summary uses the latest exposure from Postgres dates and D1 strings', () => {
+  // Thu 早於 Mon；若把 Date 轉成文字排序會選到星期四的舊曝險。
+  const sized = (id, at, used) => ({ id, market_pricing_snapshot_id: id, analysis_as_of: at, betting_day: '2026-12-22',
+    game_exposure_before: used, game_scale_factor: 1, game_exposure_after: used,
+    daily_exposure_before: used, daily_scale_factor: 1, daily_exposure_after: used })
+  for (const cast of [v => new Date(v), v => v]) {
+    const rows = [sized(1, cast('2026-12-17T04:00:00Z'), 0.01), sized(2, cast('2026-12-21T04:00:00Z'), 0.03)]
+    for (const input of [rows, [...rows].reverse()]) {
+      const summary = attachSizing({ markets: [] }, input)
+      assert.equal(summary.game_exposure.after, 0.03); assert.equal(summary.daily_exposure.after, 0.03)
+      assert.equal(new Date(summary.analysis_as_of).getTime(), Date.parse('2026-12-21T04:00:00Z'))
+    }
+  }
 })
 
 console.log(`\n${passed} passed`)

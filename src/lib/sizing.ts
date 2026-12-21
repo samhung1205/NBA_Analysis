@@ -13,6 +13,7 @@
  *   daily_scale_factor          同一 betting day（台灣日期）合計 > max_day_fraction（0.08）時的等比例縮放
  *   final_stake_fraction        risk-adjusted 理論注碼（canonical output）
  */
+import { dbTimeMs } from './time'
 
 export const RISK_POLICY_VERSION = 'risk-v1'
 
@@ -132,7 +133,7 @@ export function attachSizing(pricing: { markets: any[] }, rows: any[] | null) {
     if (r) sized++
   }
   // 摘要取最新一次 sizing（同一場的列通常同屬一個組合；以 analysis_as_of 最新者為準）
-  const r0 = [...rows].sort((a, b) => String(b.analysis_as_of).localeCompare(String(a.analysis_as_of)))[0]
+  const r0 = [...rows].sort((a, b) => dbTimeMs(b.analysis_as_of) - dbTimeMs(a.analysis_as_of))[0]
   return {
     ...base,
     status: !outcomes.length ? 'no_pricing' : sized === 0 ? 'not_sized' : sized < outcomes.length ? 'partial' : 'sized',

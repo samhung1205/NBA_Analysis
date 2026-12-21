@@ -52,3 +52,9 @@ export function formatTpe(utcIso: string): string {
     t.getUTCHours()
   )}:${pad(t.getUTCMinutes())}`
 }
+
+/** 排序用的 DB 時間值。Postgres 回傳 Date、D1 回傳字串；Date 轉成文字會以星期開頭，不能用文字排序。空值或無效時間排最舊。 */
+export function dbTimeMs(value: Date | string | null | undefined): number {
+  const ms = value == null ? NaN : new Date(value).getTime()
+  return Number.isFinite(ms) ? ms : 0
+}
