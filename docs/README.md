@@ -30,6 +30,7 @@
 | [player-impact-season-review-2026-12-22.md](player-impact-season-review-2026-12-22.md) | 球員實力與本季 435 場正式預測的回顧：規則與結果 |
 | [player-impact-shadow-design-2026-12-22.md](player-impact-shadow-design-2026-12-22.md) | 球員實力與正式模型並行預測的設計與實作，含資料庫用量推算與定期回顧安排；容量方案 A 已完成，並行預測與每月回顧已於 12/22 部署並啟用 |
 | [venue-travel-2026-12-22.md](venue-travel-2026-12-22.md) | 旅行與各隊主場 `venue-travel-v1`：事前規則與離線評測；兩項都無改善，不加入模型 |
+| [motivation-2026-12-22.md](motivation-2026-12-22.md) | 動機 `motivation-v1`：開季定位與下半季形勢的事前規則與離線評測；兩項都未達標，不加入模型 |
 | [ui-status-fixes-2026-10-28.md](ui-status-fixes-2026-10-28.md) | 傷病長姓名排版、六筆狀態提示診斷與分類修正、免 HAR 匯入可行性評估 |
 | [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md) | 傷病原因混入相鄰球員：原因、修正、影響範圍與既有資料更正清單 |
 | [../AGENTS.md](../AGENTS.md) | 跨模型共用的專案工作規則 |
