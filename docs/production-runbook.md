@@ -347,9 +347,9 @@ Recent model evaluation: [2026-10-29 review](model-review-2026-10-29.md). The re
 
 **0014 was applied at 17:25 TPE and the independent experiment activated at 17:28 TPE, with explicit user authorization.** The website and Railway deployment succeeded; both new heartbeats are healthy and the live performance page shows the experiment collecting. See [deployment evidence and frozen experiment rules](model-shadow-2026-10-29.md). Two independent jobs bring the total to 21: `model_shadow` (every minute at :20, enabled in production) and `model_monitor` (:14/:44). Production has `MODEL_SHADOW_ENABLED=true` and `MODEL_MONITOR_ENABLED=true`. Existing production inference, weekly retraining, pricing, sizing and actual bet settlement keep their current rules. Disable the shadow flag to stop collecting; retain its ledger. There is no automatic promotion.
 
-### 尚未部署：球員實力並行預測與定期回顧（2026-12-22）
+### 已啟用：球員實力並行預測與定期回顧（2026-12-22）
 
-新增三個排程，合計 25 個：`impact_train`（每小時 :40）、`impact_capture`（每 3 分鐘）、`model_review`（每日 18:45）。並行預測須設定 `PLAYER_IMPACT_SHADOW_ENABLED=true`；移除變數即停止，保留已存的列。資料庫達 470 MB 時停止寫入並行預測。兩者都不改正式預測、定價或額度。規則與檢查見 [並行預測設計](player-impact-shadow-design-2026-12-22.md)。
+新增三個排程，合計 25 個：`impact_train`（每小時 :40）、`impact_capture`（每 3 分鐘）、`model_review`（每日 18:45）。並行預測須設定 `PLAYER_IMPACT_SHADOW_ENABLED=true`；移除變數即停止，保留已存的列。資料庫達 470 MB 時停止寫入並行預測。兩者都不改正式預測、定價或額度。訓練與擷取限用一個執行緒，訓練上限 10 分鐘；第一次正式訓練曾因執行緒過多逾時並拖慢正式預測，若再發生先移除變數。規則、檢查與部署紀錄見 [並行預測設計](player-impact-shadow-design-2026-12-22.md)。
 
 ### 2026-12-18 Railway 記憶體節費與回滾
 
