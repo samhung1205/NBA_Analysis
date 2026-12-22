@@ -123,6 +123,75 @@ def test_verified_pack_and_corrupt_rollback(db):
             assert cur.fetchall() == expected
 
 
+@pytest.mark.parametrize("with_board", [False, True])
+def test_finished_international_rows_pack_and_restore(db, game, setup, with_board):
+    """Only old, finished, unreferenced international rows leave the live tables."""
+    from core.cold_packs import INTL_KEEP_DAYS, compact, unpack_all
+
+    tables = ("market_pricing_snapshots", "bet_sizing_snapshots", "odds_snapshots", "decision_opportunities")
+    _ready(db, game, setup)
+    if with_board:
+        uid = user(db)
+        account(db, uid)
+        run(db, uid=uid)
+    with db.cursor() as cur:
+        cur.execute("""SELECT 1 FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+                       WHERE e.extname='pgcrypto' AND n.nspname='extensions'""")
+        if not cur.fetchone():
+            pytest.skip("requires pgcrypto in extensions")
+        # The fixture's pick'em lines are -0.0. Keep exactly one to prove it is skipped.
+        for t in tables[:2]:
+            cur.execute(f"UPDATE {t} SET line=line+0, display_line=display_line+0")
+        cur.execute("""UPDATE bet_sizing_snapshots SET line='-0'::float8 WHERE id=(
+            SELECT min(id) FROM bet_sizing_snapshots WHERE source='oddsapi')
+            RETURNING id, market_pricing_snapshot_id AS pricing""")
+        inexact = cur.fetchone()
+        original = {t: _table(cur, t) for t in tables}
+        cur.execute("SELECT (now() AT TIME ZONE 'Asia/Taipei')::date AS d")
+        before = cur.fetchone()["d"] - timedelta(days=INTL_KEEP_DAYS)
+    assert {r["source"] for r in original["bet_sizing_snapshots"]} == {"oddsapi", "twsport"}
+    refs = {o["pricing_snapshot_id"] for o in original["decision_opportunities"]}
+    assert bool(refs) == with_board
+
+    def pack(**game_state):
+        with db.cursor() as cur:
+            cur.execute("UPDATE games SET status=%(status)s, date_utc=now() - %(age)s WHERE id=%(id)s",
+                        dict(game_state, id=game))
+        with db.get_pool().connection() as conn:
+            return compact(conn, before=before, tables=["intl"], max_prices=5)
+
+    with db.get_pool().connection() as conn, pytest.raises(ValueError, match="retain recent"):
+        compact(conn, before=before + timedelta(days=1), tables=["intl"])
+    assert pack(status="scheduled", age=timedelta(days=9))["intl"] == 0
+    assert pack(status="final", age=timedelta(days=INTL_KEEP_DAYS - 1))["intl"] == 0
+    moved = {"intl_sizing": 0, "intl_prices": 0}
+    while (step := pack(status="final", age=timedelta(days=9)))["intl"]:
+        for k in moved:
+            moved[k] += step[k]
+            assert step[k] <= 5
+
+    def keep(row, table):
+        if row["source"] != "oddsapi":
+            return True
+        if table == "bet_sizing_snapshots":
+            return row["id"] == inexact["id"]
+        return row["id"] in refs or row["id"] == inexact["pricing"]
+
+    with db.cursor() as cur:
+        live = {t: _table(cur, t) for t in tables}
+        for t in ("market_pricing_snapshots", "bet_sizing_snapshots"):
+            assert live[t] == [r for r in original[t] if keep(r, t)]
+        assert live["odds_snapshots"] == original["odds_snapshots"]
+        assert live["decision_opportunities"] == original["decision_opportunities"]
+    assert moved["intl_sizing"] == len(original["bet_sizing_snapshots"]) - len(live["bet_sizing_snapshots"]) > 0
+    assert moved["intl_prices"] == len(original["market_pricing_snapshots"]) - len(live["market_pricing_snapshots"])
+    assert with_board or moved["intl_prices"] > 0
+    with db.get_pool().connection() as conn, conn.transaction(), conn.cursor() as cur:
+        unpack_all(cur)
+    with db.cursor() as cur:
+        assert {t: _table(cur, t) for t in tables} == original
+
+
 def test_finished_day_keeps_both_api_and_confirmation_heads(db, game, setup):
     _ready(db, game, setup)
     uid = user(db)

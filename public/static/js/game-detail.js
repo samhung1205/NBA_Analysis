@@ -105,7 +105,7 @@
     const books = NBA.intlBooks(g);
     let body;
     if (NBA.hasTwPricing(g)) body = NBA.crossTable(g, { includeH1Ml: true });
-    else if (g.status !== 'scheduled') body = '<p class="p-body">比賽開始後，不再跟台彩賠率比較。完整定價留在頁尾的「完整資料」。</p>';
+    else if (g.status !== 'scheduled') body = `<p class="p-body">比賽開始後，不再跟台彩賠率比較。${NBA.intlPricingArchived(g) ? '' : '完整定價留在頁尾的「完整資料」。'}</p>`;
     else if (Object.values(g.odds?.twsport || {}).some(Boolean)) body = '<p class="p-body">台彩已開盤，但定價還沒算完（排程每 5 分鐘一次）。</p>';
     else body = '<p class="p-body">台彩還沒開盤。開盤並完成定價後，這裡會列出 6 種玩法跟模型的比較。這場沒有台彩盤口，也不會用國際盤代替。</p>';
     const intlBtn = books.length
@@ -291,9 +291,10 @@
     const g = d.game;
     const pr = g.odds?.pricing;
     const markets = pr?.markets || [];
+    const archived = NBA.intlPricingArchived(g) ? '國際盤的逐項定價已封存，這裡不再顯示；賠率變動仍可在下方查看。' : '';
     if (!markets.length) {
-      const msg = pr?.status === 'unavailable' ? '定價資料表尚未建立（migration 0005）。'
-        : pr?.status === 'not_priced' ? '已有盤口，等待定價排程計算（每 5 分鐘）。' : '沒有盤口資料。';
+      const msg = archived || (pr?.status === 'unavailable' ? '定價資料表尚未建立（migration 0005）。'
+        : pr?.status === 'not_priced' ? '已有盤口，等待定價排程計算（每 5 分鐘）。' : '沒有盤口資料。');
       return `<h3 class="gd-h4">全部定價</h3><p class="p-body">${msg}</p>`;
     }
     const ctx = { home: sideName(g, 'home'), away: sideName(g, 'away') };
@@ -316,6 +317,7 @@
     }).join('');
     return `<h3 class="gd-h4">全部定價</h3>
       <p class="p-note">原始隱含是 1 除以賠率（含抽水）；去水後是同一盤口全部選項一起比例去水（${esc(pr.no_vig_method || '—')}）；退款是整數盤退款機率；差距是模型減去水後機率，只供參考，過線只看期望值。每家分開計算，不平均、不挑最佳盤。這張表不是下注建議。</p>
+      ${archived ? `<p class="p-note">${archived}</p>` : ''}
       <div class="p-scroll"><table class="p-table gd-table">
         <caption class="sr-only">全部盤口定價</caption>
         <thead><tr><th scope="col">來源</th><th scope="col">玩法</th><th scope="col">選項</th><th scope="col" class="t-num">賠率</th><th scope="col" class="t-num">原始隱含</th><th scope="col" class="t-num">去水後</th><th scope="col" class="t-num">模型</th><th scope="col" class="t-num">退款</th><th scope="col" class="t-num">差距</th><th scope="col" class="t-num">期望值</th><th scope="col" class="t-num">抽水</th></tr></thead>
@@ -334,6 +336,7 @@
     const markets = g.odds?.pricing?.markets || [];
     const data = markets.flatMap((m) => (m.outcomes || []).filter((o) => o.sizing).map((o) => ({ m, o, s: o.sizing })));
     if (!sz || !data.length) {
+      if (NBA.intlPricingArchived(g)) return '';
       return `<h3 class="gd-h4">理論注碼</h3><p class="p-body">${sz?.status === 'unavailable' ? '注碼資料表尚未建立（migration 0006）。' : '還沒有注碼結果（定價後由排程計算）。'}</p>`;
     }
     const ctx = { home: sideName(g, 'home'), away: sideName(g, 'away') };

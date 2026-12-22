@@ -569,4 +569,17 @@ test('國際盤檢核：只有模型過線的選項才下結論，缺資料時�
   deq([h1.label, h1.ev, h1.why], ['無法檢核', null, '沒有國際上半場盤可對照'])
 })
 
+test('完賽後國際盤逐項定價已封存時才顯示說明，不影響未完賽或仍有定價的比賽', () => {
+  const books = [{ id: 1, bookmaker: 'pinnacle' }]
+  const priced = { source: 'oddsapi', bookmaker: 'pinnacle', status: 'priced', outcomes: [] }
+  const tw = { ...priced, source: 'twsport', bookmaker: 'twsport' }
+  const g = (status, markets, international_books = books) => ({ status, odds: { international_books, pricing: { markets } } })
+  assert.equal(NBA.intlPricingArchived(g('final', [])), true)
+  assert.equal(NBA.intlPricingArchived(g('final', [tw])), true)
+  assert.equal(NBA.intlPricingArchived(g('final', [priced])), false)
+  assert.equal(NBA.intlPricingArchived(g('scheduled', [])), false)
+  assert.equal(NBA.intlPricingArchived(g('final', [], [])), false)
+  assert.equal(NBA.intlPricingArchived({ status: 'final' }), false)
+})
+
 console.log(`\n${passed} passed`)

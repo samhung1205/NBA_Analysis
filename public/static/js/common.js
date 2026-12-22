@@ -758,6 +758,10 @@ const NBA = {
     for (const m of game?.odds?.pricing?.markets || []) if (m.source !== 'twsport' && m.status === 'priced') set.add(m.bookmaker || m.source);
     return [...set];
   },
+  /** 完賽幾天後，國際盤逐項定價會封存；原始賠率仍在 */
+  intlPricingArchived(game) {
+    return game?.status === 'final' && (game.odds?.international_books || []).length > 0 && !this.intlBooks(game).length;
+  },
   INJURY_STATUS_ZH: { Out: '確定缺陣', Doubtful: '很可能缺陣', Questionable: '出賽存疑', Probable: '很可能出賽', Available: '可出賽' },
   /** 本場傷病注意事項（不含可出賽），依嚴重程度排序 */
   injuryNotes(injuries) {

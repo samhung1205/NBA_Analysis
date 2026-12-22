@@ -27,6 +27,7 @@
 | [market-anchor-design-2026-12-22.md](market-anchor-design-2026-12-22.md) | 國際盤定錨 `market-anchor-v1`：凍結規則、前瞻報告與決策中心「國際盤檢核」 |
 | [decision-v2-design-2026-12-22.md](decision-v2-design-2026-12-22.md) | 決策中心 `decision-v2`：國際盤也支持才可下、注碼取較小者；規則、驗證與回滾 |
 | [player-impact-2026-12-22.md](player-impact-2026-12-22.md) | 球員實力特徵 `player-impact-v1`：事前規則與離線評測，尚未用於正式預測 |
+| [player-impact-shadow-design-2026-12-22.md](player-impact-shadow-design-2026-12-22.md) | 球員實力與正式模型並行預測的設計稿，含資料庫用量推算與容量方案；尚未實作 |
 | [ui-status-fixes-2026-10-28.md](ui-status-fixes-2026-10-28.md) | 傷病長姓名排版、六筆狀態提示診斷與分類修正、免 HAR 匯入可行性評估 |
 | [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md) | 傷病原因混入相鄰球員：原因、修正、影響範圍與既有資料更正清單 |
 | [../AGENTS.md](../AGENTS.md) | 跨模型共用的專案工作規則 |

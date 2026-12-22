@@ -30,6 +30,26 @@ SELECT m.id FROM market_pricing_snapshots m JOIN games g ON g.id=m.game_id
  AND o.fetched_at<o.latest AND o.fetched_at<o.normalized
  AND NOT EXISTS (SELECT 1 FROM keep k WHERE k.id=m.id)
 """
+# International quotes are diagnostic only. Once a game has been over for a few
+# days their derived pricing and sizing are not needed online. Raw odds, Taiwan
+# rows and anything a retained opportunity or wager points to stay in place. So
+# does a row JSON cannot reproduce exactly (a -0.0 line): it must not stop the job.
+INTL_KEEP_DAYS = 3
+_INTL_SIZING = """
+SELECT s.id FROM bet_sizing_snapshots s JOIN games g ON g.id=s.game_id
+ WHERE s.source='oddsapi' AND g.status='final' AND (g.date_utc AT TIME ZONE 'Asia/Taipei')::date < %s
+ AND NOT EXISTS (SELECT 1 FROM decision_opportunities o WHERE o.sizing_snapshot_id=s.id)
+ AND NOT EXISTS (SELECT 1 FROM bets b WHERE b.reference_sizing_snapshot_id=s.id)
+ AND record_send(s)=record_send(jsonb_populate_record(NULL::bet_sizing_snapshots,to_jsonb(s)))
+"""
+_INTL_PRICES = """
+SELECT m.id FROM market_pricing_snapshots m JOIN games g ON g.id=m.game_id
+ WHERE m.source='oddsapi' AND g.status='final' AND (g.date_utc AT TIME ZONE 'Asia/Taipei')::date < %s
+ AND NOT EXISTS (SELECT 1 FROM decision_opportunities o WHERE o.pricing_snapshot_id=m.id)
+ AND NOT EXISTS (SELECT 1 FROM bets b WHERE b.reference_pricing_snapshot_id=m.id)
+ AND NOT EXISTS (SELECT 1 FROM bet_sizing_snapshots s WHERE s.market_pricing_snapshot_id=m.id)
+ AND record_send(m)=record_send(jsonb_populate_record(NULL::market_pricing_snapshots,to_jsonb(m)))
+"""
 _TABLES = {
     "cold_decisions": ("snapshot_id", 4),
     "cold_sizing_batches": ("batch_key", 4),
@@ -112,6 +132,20 @@ def compact(conn, *, before, tables, max_prices=5000):
                 if cur.fetchone():
                     raise RuntimeError("refuse cascading removal")
                 counts["prices"] = _pack(cur, "market_pricing_snapshots","t.id IN (SELECT id FROM pack_prices)")
+            elif table == "intl":
+                cur.execute("SELECT (now() AT TIME ZONE 'Asia/Taipei')::date AS today")
+                if before > cur.fetchone()["today"] - timedelta(days=INTL_KEEP_DAYS):
+                    raise ValueError("retain recent international pricing")
+                cur.execute("""LOCK TABLE bets,decision_opportunities,bet_sizing_snapshots,
+                    market_pricing_snapshots,games IN SHARE ROW EXCLUSIVE MODE""")
+                # Sizing first: pricing is only selected once nothing depends on it.
+                for name, live, select in (("intl_sizing", "bet_sizing_snapshots", _INTL_SIZING),
+                                           ("intl_prices", "market_pricing_snapshots", _INTL_PRICES)):
+                    cur.execute(f"CREATE TEMP TABLE pack_{name} ON COMMIT DROP AS {select} ORDER BY 1 LIMIT %s",
+                                (before, max_prices))
+                    cur.execute(f"CREATE UNIQUE INDEX ON pack_{name}(id)")
+                    counts[name] = _pack(cur, live, f"t.id IN (SELECT id FROM pack_{name})")
+                counts["intl"] = counts["intl_sizing"] + counts["intl_prices"]
             else:
                 raise ValueError("unknown scope")
         return counts
@@ -173,13 +207,14 @@ def scheduled():
             changed.update(("decision_opportunities", "decision_snapshots"))
         if counts["sizing"] or (counts["decisions"] and remaining["sizing"]):
             changed.add("bet_sizing_snapshots")
-        for scope in ("cold_decisions", "cold_sizing_batches", "prices"):
+        for scope in ("cold_decisions", "cold_sizing_batches", "prices", "intl"):
+            before = state["today"] - timedelta(days=INTL_KEEP_DAYS) if scope == "intl" else cutoff
             for _ in range(6):
-                moved = compact(conn, before=cutoff, tables=[scope], max_prices=1200)
+                moved = compact(conn, before=before, tables=[scope], max_prices=1200)
                 log.info("[quota] packed=%s", moved)
                 if not moved[scope]:
                     break
-                if scope == "prices":
+                if scope in ("prices", "intl"):
                     changed.update(("market_pricing_snapshots", "bet_sizing_snapshots"))
                 else:
                     changed.add(scope)
