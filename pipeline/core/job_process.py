@@ -43,7 +43,7 @@ JOBS = {
                  {"source_key": "nbainjuries", "display_name": "NBA 官方傷病報告", "category": "injury"}),
     "retrain": ("core.production.retrain", "retrain_job", 3600,
                 {"source_key": "model_retrain", "display_name": "模型重訓（ml-v2.0）", "category": "model"}),
-    "impact_train": ("core.production.impact_shadow", "train_job", 1200,
+    "impact_train": ("core.production.impact_shadow", "train_job", 600,
                      dict(source_key="impact_shadow", display_name="球員實力並行預測", category="model",
                           expected_interval_min=24 * 60)),
     "impact_capture": ("core.production.impact_shadow", "capture_job", 240,
@@ -70,6 +70,11 @@ def resident_mib() -> float | None:
     return None
 
 
+# 1 vCPU 上數值函式庫若依主機核心數開執行緒，會互相搶 CPU；只限制球員實力工作，不動正式重訓
+SINGLE_THREAD_JOBS = ("impact_train", "impact_capture")
+SINGLE_THREAD_ENV = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
+
+
 def _command(job: str) -> list[str]:
     return [sys.executable, "-u", "-m", "core.job_process", job]
 
@@ -94,8 +99,9 @@ def run_isolated(job: str, **kwargs) -> bool | None:
     log.info("[memory-worker] %s starting parent_rss_mib=%s", job, before)
     try:
         # Inherit stdout/stderr: PDF / training logs cannot build up in parent RAM.
+        extra = {"env": {**os.environ, **SINGLE_THREAD_ENV}} if job in SINGLE_THREAD_JOBS else {}
         subprocess.run(_command(job), input=json.dumps(kwargs), text=True, check=True,
-                       cwd=PIPELINE_DIR, timeout=spec[2])
+                       cwd=PIPELINE_DIR, timeout=spec[2], **extra)
     except (OSError, subprocess.SubprocessError) as exc:
         if job == "pricing" and isinstance(exc, subprocess.CalledProcessError) and exc.returncode == 3:
             return False

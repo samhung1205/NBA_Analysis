@@ -143,14 +143,18 @@ def fit_candidate(history, box: dict, cutoff: datetime, artifact_version: str) -
     limit = ensure_utc(cutoff) - spec.TRAINING_GAME_BUFFER
     if any(ensure_utc(g.game_time_utc) >= limit for g in history.games):
         raise ValueError("訓練資料含開賽不早於 cutoff − buffer 的比賽")
-    built = {p: pe.run_builder(history, box, timing, snapshots=p == "final") for p, timing in spec.PROFILES.items()}
-    df, b, snaps = built["final"]
+    # 兩個時點依序處理並釋放：Railway 上限 2 GB，不同時保留兩份中間資料
+    df, b, snaps = pe.run_builder(history, box, spec.PROFILES["final"], snapshots=True)
     snaps.append(pe.impact_snapshot(b, limit))              # 最後一點 = 之後一週預測用的影響力
     impacts, times = pe.impact_timeline(history, snaps, pe.box_coefficients(df), [CONFIG]), [s[0] for s in snaps]
     _, elo_before = elo_state.replay(history.games)
     pc, elo = pf.phase_c_frame(history, elo_before), pf.elo_frame(elo_before)
     games, cols, profiles = {g.game_id: g for g in history.games}, pe.feats(CONFIG), {}
-    for name, (df, b, _) in built.items():
+    del snaps
+    for name in ("final", *(p for p in spec.PROFILES if p != "final")):
+        if name != "final":
+            del df, b, frame, fin
+            df, b, _ = pe.run_builder(history, box, spec.PROFILES[name], snapshots=False)
         frame = pf.side_targets(pf.model_frame(pe.add_impact(df, b.lineups, times, impacts, [CONFIG]), pc, elo),
                                 games, history.derived)
         params = tm.fit_all_blends(frame)

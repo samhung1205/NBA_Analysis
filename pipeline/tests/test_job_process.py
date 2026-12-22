@@ -41,6 +41,9 @@ def test_fixed_worker_command_uses_same_interpreter_and_inherits_environment(mon
     assert not kwargs.get("shell", False)
     with pytest.raises(KeyError):
         worker.run_isolated("unregistered-job")
+    worker.run_isolated("impact_train")                       # 1 vCPU：只有球員實力工作限制執行緒
+    env = calls[1][1]["env"]
+    assert env["OPENBLAS_NUM_THREADS"] == env["OMP_NUM_THREADS"] == "1" and env["PATH"] == os.environ["PATH"]
 
 
 @pytest.mark.parametrize("job,kwargs,interval", [("injuries", {"expected_interval_min": 15}, 15),

@@ -103,8 +103,10 @@ def actual_units(inp, g) -> dict[int, float] | None:
 def impact_timeline(inp, snaps, coef, configs=CONFIGS) -> list[dict[str, dict[int, float]]]:
     """每個週更新點 → {設定: {pid: 影響力}}；第 k 點只含該時間之前開賽的比賽。"""
     pids = sorted({r[1] for v in inp.players.values() for r in v})
+    col = {p: i for i, p in enumerate(pids)}
     season_at = sorted((ensure_utc(g.game_time_utc), g.season) for g in inp.games)
-    apms = {hl: pi.RollingApm(pids, hl) for hl in HALF_LIVES}
+    used = [hl for hl in HALF_LIVES if any(c.endswith(f"_h{int(hl)}") for c in configs)]      # 沒用到的半衰期不算
+    apms = {hl: pi.RollingApm(pids, hl) for hl in used}
     games = sorted((g for g in inp.games if g.home_pts is not None), key=lambda g: (g.game_time_utc, g.game_id))
     out, gi, si = [], 0, 0
     for at, rates, low in snaps:
@@ -125,7 +127,7 @@ def impact_timeline(inp, snaps, coef, configs=CONFIGS) -> list[dict[str, dict[in
         rep = box[pi.REPLACEMENT]
         prior = np.array([box.get(p, rep) for p in pids])
         cur = {"box": box}
-        low_ix = [apms[HALF_LIVES[0]].ix[p] for p in low]
+        low_ix = [col[p] for p in low]
         for hl, a in apms.items():
             for lam in LAMBDAS:
                 for kind, pr in (("apm", None), ("combo", prior - prior.mean())):
