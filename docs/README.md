@@ -31,6 +31,11 @@
 | [player-impact-shadow-design-2026-12-22.md](player-impact-shadow-design-2026-12-22.md) | 球員實力與正式模型並行預測的設計與實作，含資料庫用量推算與定期回顧安排；容量方案 A 已完成，並行預測與每月回顧已於 12/22 部署並啟用 |
 | [venue-travel-2026-12-22.md](venue-travel-2026-12-22.md) | 旅行與各隊主場 `venue-travel-v1`：事前規則與離線評測；兩項都無改善，不加入模型 |
 | [motivation-2026-12-22.md](motivation-2026-12-22.md) | 動機 `motivation-v1`：開季定位與下半季形勢的事前規則與離線評測；兩項都未達標，不加入模型 |
+| [season-start-2026-12-23.md](season-start-2026-12-23.md) | 季初與換隊 `season-start-v1`：重新分配權重、開季前預期、換隊三項的事前規則與離線評測；都未達標，不加入模型 |
+| [roster-asof-design-2026-12-23.md](roster-asof-design-2026-12-23.md) | 賽前名單接入預測：影響量測與當時的設計 |
+| [roster-asof-2026-12-23.md](roster-asof-2026-12-23.md) | 賽前名單回測 `roster-asof-v1`：以官方異動日期修正球員歸屬；未通過驗證門檻，不接入 |
+| [total-bias-2026-12-23.md](total-bias-2026-12-23.md) | 總分偏高診斷：非固定偏差，國際盤整季也偏高；不扣分修正 |
+| [player-total-2026-12-23.md](player-total-2026-12-23.md) | 球員實力用於總分 `player-total-v1`：離線評測有改善，待決定是否並行預測 |
 | [ui-status-fixes-2026-10-28.md](ui-status-fixes-2026-10-28.md) | 傷病長姓名排版、六筆狀態提示診斷與分類修正、免 HAR 匯入可行性評估 |
 | [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md) | 傷病原因混入相鄰球員：原因、修正、影響範圍與既有資料更正清單 |
 | [../AGENTS.md](../AGENTS.md) | 跨模型共用的專案工作規則 |
