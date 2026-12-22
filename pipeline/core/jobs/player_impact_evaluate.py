@@ -48,7 +48,7 @@ def feats(cfg: str | None) -> list[str]:
 # ---------------- 特徵 ---------------- #
 
 def run_builder(inp, box, timing, *, snapshots: bool):
-    """回傳 (特徵表, 陣容, 每週 (時間, 每 48 分鐘數據, 低上場時間球員))。"""
+    """回傳 (特徵表, builder, 每週 (時間, 每 48 分鐘數據, 低上場時間球員))。"""
     b = pi.ImpactBuilder(inp.derived, inp.players, inp.injury_index, tf.make_cutoff(timing), box=box)
     games = sorted(inp.games, key=lambda g: (g.game_time_utc, g.game_id))
     rows, snaps, i = [], [], 0
@@ -58,15 +58,18 @@ def run_builder(inp, box, timing, *, snapshots: bool):
         while j < len(games) and games[j].game_time_utc == games[i].game_time_utc:
             j += 1
         if snapshots and (not snaps or tip - snaps[-1][0] >= timedelta(days=pi.APM_REFIT_DAYS)):
-            low = [p for p, h in b.player_hist.items() if h and np.mean(h) < pi.LOW_ROLE_MIN]
-            snaps.append((tip, b.rates(tip), low))
+            snaps.append(impact_snapshot(b, tip))
         rows += [b.features(g) for g in games[i:j]]
         for g in games[i:j]:
             b.absorb(g)
         i = j
     df = pd.DataFrame(rows).sort_values(["game_time_utc", "game_id"]).reset_index(drop=True)
     tf.assert_no_leakage(df)
-    return df, b.lineups, snaps
+    return df, b, snaps
+
+
+def impact_snapshot(b: pi.ImpactBuilder, at) -> tuple:
+    return at, b.rates(at), [p for p, h in b.player_hist.items() if h and np.mean(h) < pi.LOW_ROLE_MIN]
 
 
 def box_coefficients(df: pd.DataFrame) -> dict[str, np.ndarray]:
@@ -97,7 +100,7 @@ def actual_units(inp, g) -> dict[int, float] | None:
     return out
 
 
-def impact_timeline(inp, snaps, coef) -> list[dict[str, dict[int, float]]]:
+def impact_timeline(inp, snaps, coef, configs=CONFIGS) -> list[dict[str, dict[int, float]]]:
     """每個週更新點 → {設定: {pid: 影響力}}；第 k 點只含該時間之前開賽的比賽。"""
     pids = sorted({r[1] for v in inp.players.values() for r in v})
     season_at = sorted((ensure_utc(g.game_time_utc), g.season) for g in inp.games)
@@ -115,7 +118,7 @@ def impact_timeline(inp, snaps, coef) -> list[dict[str, dict[int, float]]]:
                 gi += 1
             for a in apms.values():
                 a.add_day(tip, day)
-        while season_at[si][0] < at:
+        while si < len(season_at) - 1 and season_at[si][0] < at:
             si += 1
         c = coef[season_at[si][1]]
         box = {pid: float(r @ c) for pid, r in rates.items()}
@@ -126,21 +129,24 @@ def impact_timeline(inp, snaps, coef) -> list[dict[str, dict[int, float]]]:
         for hl, a in apms.items():
             for lam in LAMBDAS:
                 for kind, pr in (("apm", None), ("combo", prior - prior.mean())):
+                    name = f"{kind}_l{int(lam)}_h{int(hl)}"
+                    if name not in configs:
+                        continue
                     v = a.solve(lam, pr)
                     val = dict(zip(pids, v.tolist()))
                     val[pi.REPLACEMENT] = float(v[low_ix].mean()) if low_ix else 0.0
-                    cur[f"{kind}_l{int(lam)}_h{int(hl)}"] = val
+                    cur[name] = val
         out.append(cur)
     return out
 
 
-def add_impact(df: pd.DataFrame, lineups, times, impacts) -> pd.DataFrame:
+def add_impact(df: pd.DataFrame, lineups, times, impacts, configs=CONFIGS) -> pd.DataFrame:
     ix = np.searchsorted(np.array([t.timestamp() for t in times]),
                          [ensure_utc(t).timestamp() for t in df["game_time_utc"]], side="right") - 1
-    cols = {f"pi_{c}_{k}_diff": np.empty(len(df)) for c in CONFIGS for k in ("now", "lost")}
+    cols = {f"pi_{c}_{k}_diff": np.empty(len(df)) for c in configs for k in ("now", "lost")}
     for n, (gid, h, a, k) in enumerate(zip(df["game_id"], df["home_team_id"], df["away_team_id"], ix)):
         lh, la = lineups[gid][h], lineups[gid][a]
-        for c in CONFIGS:
+        for c in configs:
             v = impacts[k][c]
             now = pi.lineup_value(lh["now"], v) - pi.lineup_value(la["now"], v)
             full = pi.lineup_value(lh["full"], v) - pi.lineup_value(la["full"], v)
@@ -157,8 +163,8 @@ def make_features() -> None:
     built = {t: run_builder(inp, box, t, snapshots=t == "T-60") for t in TIMINGS}
     df, _, snaps = built["T-60"]
     impacts, times = impact_timeline(inp, snaps, box_coefficients(df)), [s[0] for s in snaps]
-    for t, (df, lineups, _) in built.items():
-        frames[t] = assemble(add_impact(df, lineups, times, impacts), inp)
+    for t, (df, b, _) in built.items():
+        frames[t] = assemble(add_impact(df, b.lineups, times, impacts), inp)
         print(t, frames[t].shape, "impact NaN:", int(frames[t][[f"pi_{c}_now_diff" for c in CONFIGS]].isna().sum().sum()))
     pd.to_pickle({"frames": frames, "last_impacts": impacts[-1]}, FRAMES)
 

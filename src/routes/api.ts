@@ -572,8 +572,11 @@ api.get('/metrics/prospective', async (c) => {
   const reports = rows.map((row) => {
     const report = parseJson(row.payload)
     const generated = new Date(row.generated_at).getTime()
+    // 定期回顧是固定紀錄，不會過期；並行比較每天更新一次，其餘每 30 分鐘
+    const review = String(row.report_key).startsWith('model-review-v1/')
+    const maxAge = review ? Infinity : row.report_key === 'player-impact-shadow-v1' ? 26 * 3600000 : 90 * 60000
     return { key: row.report_key, generated_at: row.generated_at, report,
-      stale: !report || !Number.isFinite(generated) || generated > Date.now() || Date.now() - generated > 90 * 60000 }
+      stale: !report || !Number.isFinite(generated) || generated > Date.now() || Date.now() - generated > maxAge }
   })
   return c.json({ status: reports.length ? 'available' : 'waiting', reports })
 })

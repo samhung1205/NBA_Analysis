@@ -173,7 +173,7 @@ def test_scheduled_wiring_and_frozen_triggers():
     assert str(specs["odds_oddsapi"].trigger).startswith("cron[") and "minute='40'" in str(specs["odds_oddsapi"].trigger)
     assert "hour='12'" in str(specs["daily_schedule_scores"].trigger)
     assert not specs["quota_archive"].startup_catchup
-    assert len(specs) == 22
+    assert len(specs) == 25
 
 
 # ------------------------------------------------------------------ #

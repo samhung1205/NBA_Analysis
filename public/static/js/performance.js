@@ -214,6 +214,53 @@
     </section>`;
   }
 
+  /* --------------------- 球員實力測試、定期回顧 --------------------- */
+
+  const WHEN_ZH = { evening: '前一晚 22:00', 'T-60': '賽前 60 分鐘' };
+
+  function impactSection(row) {
+    const s = row?.report;
+    const sum = NBA.impactSummary(s);
+    if (!sum) return '';
+    const body = Object.entries(WHEN_ZH).filter(([w]) => s.timings[w]?.formal).map(([w, label]) => {
+      const t = s.timings[w];
+      return ['formal', 'impact'].map((k) => `<tr${k === 'impact' ? ' class="is-main"' : ''}><th scope="row">${label}，${k === 'formal' ? '正式版' : '加入球員實力'}</th>
+        <td class="t-num">${int(t.n)}</td><td class="t-num">${int(t[k].hits)}</td><td class="t-num">${fx(t[k].log_loss, 4)}</td><td class="t-num">${fx(t[k].margin_mae, 2)}</td></tr>`).join('');
+    }).join('');
+    return `<section class="p-section pf-sec" aria-labelledby="pf-impact-h">
+      <h2 class="p-h2 pf-h2" id="pf-impact-h">${esc(sum.heading)}</h2>
+      <p class="p-body">${esc(sum.text)}</p>
+      <p class="p-note">兩個版本同時預測同一場比賽；測試版不影響網站上的預測、下注額度或通知。</p>
+      ${row.stale ? staleNote(row) : ''}
+      ${sum.show && body ? `<div class="p-scroll" data-scroll-label="球員實力比較"><table class="p-table pf-table">
+        <caption class="sr-only">正式版與加入球員實力的比較；Log loss 與分差誤差越低越好</caption>
+        <thead><tr><th scope="col">版本</th><th scope="col" class="t-num">場次</th><th scope="col" class="t-num">猜對</th><th scope="col" class="t-num">Log loss</th><th scope="col" class="t-num">分差誤差</th></tr></thead>
+        <tbody>${body}</tbody></table></div>` : ''}
+    </section>`;
+  }
+
+  function reviewSection(row) {
+    const r = row?.report;
+    const span = r?.month || r?.season_to_date;
+    if (!span) return '';
+    const names = { formal: '正式模型', impact: '加入球員實力', elo: 'Elo', market: '國際盤' };
+    const body = Object.entries(WHEN_ZH).map(([w, label]) => Object.entries(names).map(([k, name]) => {
+      const x = span[w]?.sources?.[k];
+      return x?.n ? `<tr${k === 'formal' ? ' class="is-main"' : ''}><th scope="row">${label}，${name}</th><td class="t-num">${int(x.n)}</td>
+        <td class="t-num">${pct(x.accuracy)}</td><td class="t-num">${fx(x.log_loss, 4)}</td><td class="t-num">${fx(x.margin_mae, 2)}</td><td class="t-num">${fx(x.total_mae, 2)}</td></tr>` : '';
+    }).join('')).join('');
+    const notes = (r.alerts || []).map((a) => `<li>${esc(a)}</li>`).join('');
+    return `<section class="p-section pf-sec" aria-labelledby="pf-review-h">
+      <h2 class="p-h2 pf-h2" id="pf-review-h">${esc(r.label)}回顧</h2>
+      ${notes ? `<p class="p-body">需要調查：</p><ul class="p-body">${notes}</ul>` : r.month ? '<p class="p-body">這個月沒有需要調查的異常。</p>' : ''}
+      <div class="p-scroll" data-scroll-label="定期回顧"><table class="p-table pf-table">
+        <caption class="sr-only">各預測來源的表現；Log loss 與誤差越低越好，誤差單位是分</caption>
+        <thead><tr><th scope="col">預測來源</th><th scope="col" class="t-num">場次</th><th scope="col" class="t-num">命中率</th><th scope="col" class="t-num">Log loss</th><th scope="col" class="t-num">分差誤差</th><th scope="col" class="t-num">總分誤差</th></tr></thead>
+        <tbody>${body}</tbody></table></div>
+      <p class="p-note">${esc(NBA.tpe(row.generated_at))} 產生，之後不再改寫。${r.revision_note ? `更正原因：${esc(r.revision_note)}。` : ''}單月場數少，命中率可能只因運氣上下差約 6 個百分點；回顧不會自動更改模型。</p>
+    </section>`;
+  }
+
   /* --------------------------- 回測細節 --------------------------- */
 
   function detailsSection(ms) {
@@ -259,7 +306,7 @@
       ${err}
     </section>` : `<section class="p-section pf-sec"><h2 class="p-h2 pf-h2">機率準不準</h2>
       ${err || '<p class="p-body">還沒有本季評估，也沒有歷史回測資料。回測寫入 model_metrics 後會出現在這裡。</p>'}</section>`;
-    metricsRoot.innerHTML = brierSec + maeSection(final) + (pros.error ? '' : shadowSection(pros.shadow)) + detailsSection(ms);
+    metricsRoot.innerHTML = brierSec + maeSection(final) + (pros.error ? '' : reviewSection(pros.review) + impactSection(pros.impact) + shadowSection(pros.shadow)) + detailsSection(ms);
     metricsRoot.removeAttribute('aria-busy');
     layoutScales();
     // 有任何回測算出模擬報酬率時，頁尾不再說全部沒有證據
@@ -279,6 +326,8 @@
       error: p.status === 'rejected' ? (p.reason?.message || String(p.reason)) : null,
       row: reports.find((r) => r.key === 'prospective-model-v1') || null,
       shadow: reports.find((r) => r.key === 'adaptive-shadow-v1') || null,
+      impact: reports.find((r) => r.key === 'player-impact-shadow-v1') || null,
+      review: reports.find((r) => r.key.startsWith('model-review-v1/')) || null,
     };
     obsRoot.innerHTML = hero(pros.row, pros.error);
     obsRoot.removeAttribute('aria-busy');

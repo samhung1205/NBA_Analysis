@@ -47,6 +47,19 @@ await test('only approved aggregate report keys are public', async () => {
   assert.equal(body.reports.length, 1)
   assert.equal(JSON.stringify(body).includes('private'), false)
 })
+await test('latest periodic review is public, never stale, and old reviews stay hidden', async () => {
+  const add = (key, at, body) => sql.prepare('INSERT INTO model_evaluation_reports VALUES (?,?,?)').run(key, at, JSON.stringify(body))
+  add('model-review-v1/2026-11', '2026-12-01T10:45:00Z', { label: 'old' })
+  add('model-review-v1/2026-12', '2026-01-01T10:45:00Z', { label: 'older' })
+  add('model-review-v1/2026-11/r2', '2026-12-05T10:45:00Z', { label: 'revised' })
+  add('player-impact-shadow-v1', new Date(Date.now() - 20 * 3600000).toISOString(), { status: 'COLLECTING' })
+  const reports = (await (await request()).json()).reports
+  const reviews = reports.filter((r) => r.key.startsWith('model-review-v1/'))
+  assert.deepEqual(reviews.map((r) => [r.key, r.report.label]), [['model-review-v1/2026-11/r2', 'revised']])
+  assert.equal(reports.find((r) => r.key === 'player-impact-shadow-v1').stale, false)
+  sql.prepare("UPDATE model_evaluation_reports SET generated_at=? WHERE report_key='player-impact-shadow-v1'").run(new Date(Date.now() - 27 * 3600000).toISOString())
+  assert.equal((await (await request()).json()).reports.find((r) => r.key === 'player-impact-shadow-v1').stale, true)
+})
 await test('D1 shadow ledger rejects mutation', () => {
   sql.prepare('INSERT INTO model_shadow_experiments VALUES (?,?,?)').run('fixture', new Date().toISOString(), '{}')
   assert.throws(() => sql.exec("UPDATE model_shadow_experiments SET spec_json='changed'"), /append-only/)

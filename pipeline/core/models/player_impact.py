@@ -43,7 +43,7 @@ class ImpactBuilder(tf._Builder):
         self.app: dict[int, dict[int, deque]] = defaultdict(lambda: defaultdict(lambda: deque(maxlen=10)))
         self.last_played: dict[int, datetime] = {}
         self.lineups: dict[int, dict[int, dict[str, dict[int, float]]]] = defaultdict(dict)
-        self._listed: dict[int, dict[int, set[int]]] = defaultdict(dict)
+        self.listed: dict[int, dict[int, set[int]]] = defaultdict(dict)   # 賽前已列 Out / Doubtful 的球員
         self._gid: int | None = None
 
     # ---- 個人數據 ---- #
@@ -79,7 +79,7 @@ class ImpactBuilder(tf._Builder):
         out = super()._injury(state, t, tip, cutoff, tid)
         listed = {p.player_id: p.status for p in state.players if p.player_id is not None} if state.known else {}
         lead_h = (tip - state.report_time_utc).total_seconds() / 3600.0 if state.known else 1.0
-        self._listed[self._gid][tid] = {pid for pid, s in listed.items() if s in ("Out", "Doubtful")}
+        self.listed[self._gid][tid] = ruled_out(state)
         now, full = {}, {}
         pool = {pid for pid, at in self.last_played.items()
                 if self.player_team.get(pid) == tid and (tip - at <= ROSTER_LOOKBACK or pid in listed)}
@@ -103,7 +103,7 @@ class ImpactBuilder(tf._Builder):
     def absorb(self, g) -> None:
         super().absorb(g)
         tip = ensure_utc(g.game_time_utc)
-        out_by_team = self._listed.pop(g.game_id, {})
+        out_by_team = self.listed.get(g.game_id, {})
         played: dict[int, set[int]] = defaultdict(set)
         for rec in self.players.get(g.game_id, []):
             tid, pid, m = rec[0], rec[1], float(rec[2] or 0.0)
@@ -126,6 +126,11 @@ class ImpactBuilder(tf._Builder):
             for pid in set(self.app[tid]) | played[tid]:
                 if self.player_team.get(pid) == tid:
                     self.app[tid][pid].append((pid in played[tid], pid in out_by_team.get(tid, ())))
+
+
+def ruled_out(state) -> set[int]:
+    return {p.player_id for p in state.players if p.player_id is not None and p.status in ("Out", "Doubtful")} \
+        if state.known else set()
 
 
 def normalize(minutes: dict[int, float]) -> dict[int, float]:

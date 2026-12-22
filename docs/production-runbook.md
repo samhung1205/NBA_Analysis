@@ -347,6 +347,10 @@ Recent model evaluation: [2026-10-29 review](model-review-2026-10-29.md). The re
 
 **0014 was applied at 17:25 TPE and the independent experiment activated at 17:28 TPE, with explicit user authorization.** The website and Railway deployment succeeded; both new heartbeats are healthy and the live performance page shows the experiment collecting. See [deployment evidence and frozen experiment rules](model-shadow-2026-10-29.md). Two independent jobs bring the total to 21: `model_shadow` (every minute at :20, enabled in production) and `model_monitor` (:14/:44). Production has `MODEL_SHADOW_ENABLED=true` and `MODEL_MONITOR_ENABLED=true`. Existing production inference, weekly retraining, pricing, sizing and actual bet settlement keep their current rules. Disable the shadow flag to stop collecting; retain its ledger. There is no automatic promotion.
 
+### 尚未部署：球員實力並行預測與定期回顧（2026-12-22）
+
+新增三個排程，合計 25 個：`impact_train`（每小時 :40）、`impact_capture`（每 3 分鐘）、`model_review`（每日 18:45）。並行預測須設定 `PLAYER_IMPACT_SHADOW_ENABLED=true`；移除變數即停止，保留已存的列。資料庫達 470 MB 時停止寫入並行預測。兩者都不改正式預測、定價或額度。規則與檢查見 [並行預測設計](player-impact-shadow-design-2026-12-22.md)。
+
 ### 2026-12-18 Railway 記憶體節費與回滾
 
 排程註冊延後載入 pandas / NumPy。NBA Stats 的賽程備援與 box score 在獨立行程執行，保留主行程的來源斷路器、重試策略與 DB 寫入。模型報表每半小時由 monitor 子行程產生，沿用 volume 快取。台彩每 15 秒清理逾期任務並更新心跳，有 queued 才釋放鎖並派 browser_sync 子行程重新取鎖認領。兩項工作上限分別為 25、15 分鐘。容器使用 MALLOC_ARENA_MAX=2。沒有變更模型、計算公式、排程頻率或 schema。

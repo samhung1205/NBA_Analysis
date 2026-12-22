@@ -56,6 +56,8 @@ def job_specs() -> list[JobSpec]:
     from .cold_packs import scheduled as quota_scheduled
     from .production.shadow import scheduled as shadow_scheduled
     from .production.observability import scheduled as model_monitor_scheduled
+    from .production.impact_shadow import capture_scheduled, train_scheduled
+    from .production.model_review import scheduled as model_review_scheduled
     from .odds.ingest import oddsapi_odds_job, twsport_odds_job
     from .sizing.job import pricing_and_sizing_scheduled
     from .execution.ledger import paper_strategy_scheduled
@@ -74,6 +76,12 @@ def job_specs() -> list[JobSpec]:
                 "獨立影子實驗：每分鐘擷取 T-75~T-60 配對並觀測賽果；須 MODEL_SHADOW_ENABLED=true，不接入正式定價", startup_catchup=False),
         JobSpec("model_monitor", model_monitor_scheduled, CronTrigger(minute="14,44", timezone=TPE),
                 "每 30 分鐘：Python 物化最近 14 天前瞻模型與獨立影子實驗績效"),
+        JobSpec("impact_train", train_scheduled, CronTrigger(minute=40, timezone=TPE),
+                "每小時 :40：正式模型有新版本時，用相同截止時間訓練球員實力候選；須 PLAYER_IMPACT_SHADOW_ENABLED=true", startup_catchup=False),
+        JobSpec("impact_capture", capture_scheduled, CronTrigger(minute="*/3", second=40, timezone=TPE),
+                "每 3 分鐘：台灣 22:00~22:15 與開賽前 75~60 分鐘的球員實力並行預測；不寫 predictions，錯過不補", startup_catchup=False),
+        JobSpec("model_review", model_review_scheduled, CronTrigger(hour=18, minute=45, timezone=TPE),
+                "每日 18:45：更新並行比較；每月與里程碑到期時產生固定回顧並送 Telegram；不改模型", startup_catchup=False),
         JobSpec("browser_sync", browser_sync_job, IntervalTrigger(seconds=15, timezone=TPE),
                 "每 15 秒：處理使用者明確送出的 Chrome 盤口（未啟用即返回；不抓外部來源）", startup_catchup=False),
         JobSpec("daily_schedule_scores", fetch_schedule_and_scores_job,

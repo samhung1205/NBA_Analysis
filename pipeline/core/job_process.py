@@ -43,6 +43,15 @@ JOBS = {
                  {"source_key": "nbainjuries", "display_name": "NBA 官方傷病報告", "category": "injury"}),
     "retrain": ("core.production.retrain", "retrain_job", 3600,
                 {"source_key": "model_retrain", "display_name": "模型重訓（ml-v2.0）", "category": "model"}),
+    "impact_train": ("core.production.impact_shadow", "train_job", 1200,
+                     dict(source_key="impact_shadow", display_name="球員實力並行預測", category="model",
+                          expected_interval_min=24 * 60)),
+    "impact_capture": ("core.production.impact_shadow", "capture_job", 240,
+                       dict(source_key="impact_shadow", display_name="球員實力並行預測", category="model",
+                            expected_interval_min=24 * 60)),
+    "model_review": ("core.production.model_review", "job", 600,
+                     dict(source_key="model_review", display_name="模型定期回顧", category="model",
+                          expected_interval_min=24 * 60)),
     "predict": ("core.production.predict", "predict_upcoming_games_job", 600, PREDICTION_HEARTBEAT),
 }
 

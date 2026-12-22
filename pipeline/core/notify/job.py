@@ -260,6 +260,24 @@ def daily_summary_job(now: datetime | None = None, *, db=None, client: TelegramC
     return rep
 
 
+def send_report(key: str, text: str, *, now: datetime | None = None, db=None, client: TelegramClient | None = None,
+                settings=None) -> int:
+    """送出一份固定報告（同一個 key 只送一次，失敗最多重試 MAX_ATTEMPTS 次）→ 送出則數。
+    kind 沿用 daily_summary：0009 的 CHECK 只允許既有三種，區分靠 dedup_key。"""
+    db, client, _ = _context(db, client, settings)
+    now = ensure_utc(now or now_utc())
+    if client is None:
+        return 0
+    rep = NotifyReport("report", now.isoformat(), False)
+    with db.cursor() as cur:
+        if not schema_ready(cur):
+            return 0
+        i = _claim(cur, now, kind="daily_summary", dedup_key=f"report:{key}", message=text, payload={"version": NOTIFY_VERSION})
+        if i is not None:
+            _deliver(cur, client, [i], text, now, rep)
+    return rep.sent
+
+
 # ------------------------------------------------------------------ #
 # 系統異常告警                                                          #
 # ------------------------------------------------------------------ #

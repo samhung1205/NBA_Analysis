@@ -100,6 +100,14 @@ def test_live_refresh_is_a_5_minute_interval():
     assert trig.get_next_fire_time(prev, prev + timedelta(seconds=1)) == prev + timedelta(minutes=5)
 
 
+def test_impact_shadow_and_review_run_after_retrain_and_all_games():
+    runs = next_run_times(job_specs(), datetime(2026, 12, 28, 16, 0, 1, tzinfo=TPE))
+    assert runs["impact_train"] == datetime(2026, 12, 28, 16, 40, tzinfo=TPE)
+    assert runs["model_review"] == datetime(2026, 12, 28, 18, 45, tzinfo=TPE)
+    evening = next_run_times(job_specs(), datetime(2026, 12, 28, 21, 59, tzinfo=TPE))["impact_capture"]
+    assert evening <= datetime(2026, 12, 28, 22, 0, 40, tzinfo=TPE)
+
+
 def test_shadow_and_monitor_are_separate_from_production_retrain():
     specs = {s.id: s for s in job_specs()}
     assert specs['model_shadow'].startup_catchup is False

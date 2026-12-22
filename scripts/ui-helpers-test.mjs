@@ -323,6 +323,15 @@ test('影子實驗：未達 READY_FOR_REVIEW 不能寫可換上線；說明句�
   assert.equal(NBA.shadowSummary({ status: 'NOT_ACTIVATED' }).heading, '影子實驗還沒啟用')
 })
 
+test('球員實力測試：未滿 100 場不顯示比較，檢視結論依 Python 的條件', () => {
+  const s = (n, extra = {}) => ({ status: 'COLLECTING', review_min_pairs: 400, timings: { evening: { n }, 'T-60': { n: n + 3 } }, ...extra })
+  assert.equal(NBA.impactSummary(null), null); assert.equal(NBA.impactSummary({ status: 'NOT_ACTIVATED' }), null)
+  assert.equal(NBA.impactSummary(s(99)).show, false); assert.equal(NBA.impactSummary(s(100)).show, true)
+  assert.ok(NBA.impactSummary(s(99)).text.startsWith('已比較 99 場，滿 400 場才檢視'))
+  assert.ok(NBA.impactSummary(s(400, { status: 'READY_FOR_REVIEW', checks: { a: true, b: true } })).text.includes('符合換上條件；'))
+  assert.ok(NBA.impactSummary(s(400, { status: 'READY_FOR_REVIEW', checks: { a: true, b: false } })).text.includes('還不符合換上條件'))
+})
+
 console.log('\n▌我的帳本（SPEC §9）')
 test('帳本大標：未設定資金 → 沒注單 → 只有待結算 → 已結算（賺、賠、打平）', () => {
   const br = { configured: true, account: { currency: 'TWD' }, summary: { current_bankroll: 5000 } }
