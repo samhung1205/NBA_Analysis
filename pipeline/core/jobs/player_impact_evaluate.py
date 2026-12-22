@@ -47,9 +47,9 @@ def feats(cfg: str | None) -> list[str]:
 
 # ---------------- 特徵 ---------------- #
 
-def run_builder(inp, box, timing, *, snapshots: bool):
+def run_builder(inp, box, timing, *, snapshots: bool, builder=pi.ImpactBuilder, **kw):
     """回傳 (特徵表, builder, 每週 (時間, 每 48 分鐘數據, 低上場時間球員))。"""
-    b = pi.ImpactBuilder(inp.derived, inp.players, inp.injury_index, tf.make_cutoff(timing), box=box)
+    b = builder(inp.derived, inp.players, inp.injury_index, tf.make_cutoff(timing), box=box, **kw)
     games = sorted(inp.games, key=lambda g: (g.game_time_utc, g.game_id))
     rows, snaps, i = [], [], 0
     while i < len(games):
@@ -100,8 +100,13 @@ def actual_units(inp, g) -> dict[int, float] | None:
     return out
 
 
-def impact_timeline(inp, snaps, coef, configs=CONFIGS) -> list[dict[str, dict[int, float]]]:
-    """每個週更新點 → {設定: {pid: 影響力}}；第 k 點只含該時間之前開賽的比賽。"""
+def margin_row(inp, g) -> tuple[dict[int, float], float] | None:
+    u = actual_units(inp, g)
+    return (u, float(g.home_pts - g.away_pts)) if u else None
+
+
+def impact_timeline(inp, snaps, coef, configs=CONFIGS, row=margin_row) -> list[dict[str, dict[int, float]]]:
+    """每個週更新點 → {設定: {pid: 影響力}}；第 k 點只含該時間之前開賽的比賽。row：一場比賽 → (上場單位, 迴歸目標)。"""
     pids = sorted({r[1] for v in inp.players.values() for r in v})
     col = {p: i for i, p in enumerate(pids)}
     season_at = sorted((ensure_utc(g.game_time_utc), g.season) for g in inp.games)
@@ -113,10 +118,8 @@ def impact_timeline(inp, snaps, coef, configs=CONFIGS) -> list[dict[str, dict[in
         while gi < len(games) and ensure_utc(games[gi].game_time_utc) < at:
             tip, day = ensure_utc(games[gi].game_time_utc), []
             while gi < len(games) and ensure_utc(games[gi].game_time_utc) == tip:
-                g = games[gi]
-                u = actual_units(inp, g)
-                if u:
-                    day.append((u, float(g.home_pts - g.away_pts)))
+                if (r := row(inp, games[gi])) is not None:
+                    day.append(r)
                 gi += 1
             for a in apms.values():
                 a.add_day(tip, day)

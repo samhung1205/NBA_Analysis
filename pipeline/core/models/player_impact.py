@@ -75,12 +75,8 @@ class ImpactBuilder(tf._Builder):
                 row.update({f"{side}_pi_{kind}_{k}": v for k, v in zip(STATS, s)})
         return row
 
-    def _injury(self, state, t, tip, cutoff, tid):
-        out = super()._injury(state, t, tip, cutoff, tid)
-        listed = {p.player_id: p.status for p in state.players if p.player_id is not None} if state.known else {}
-        lead_h = (tip - state.report_time_utc).total_seconds() / 3600.0 if state.known else 1.0
-        self.listed[self._gid][tid] = ruled_out(state)
-        now, full = {}, {}
+    def pool(self, t, tip, tid, listed) -> set[int]:
+        """可能替 tid 出賽的球員：最近一次出賽是本隊，且 60 天內打過或列在傷病報告。"""
         pool = {pid for pid, at in self.last_played.items()
                 if self.player_team.get(pid) == tid and (tip - at <= ROSTER_LOOKBACK or pid in listed)}
         if not t.cur_lines:                      # 季初第一場：休賽季超過 60 天，改用最近一次出賽仍屬本隊的球員
@@ -88,6 +84,15 @@ class ImpactBuilder(tf._Builder):
             if newest is not None:
                 pool |= {p for p, x in self.player_team.items() if x == tid
                          and newest - self.last_played[p] <= ROSTER_LOOKBACK}
+        return pool
+
+    def _injury(self, state, t, tip, cutoff, tid):
+        out = super()._injury(state, t, tip, cutoff, tid)
+        listed = {p.player_id: p.status for p in state.players if p.player_id is not None} if state.known else {}
+        lead_h = (tip - state.report_time_utc).total_seconds() / 3600.0 if state.known else 1.0
+        self.listed[self._gid][tid] = ruled_out(state)
+        now, full = {}, {}
+        pool = self.pool(t, tip, tid, listed)
         for pid in pool:
             hist = self.player_hist.get(pid)
             if not hist:
