@@ -392,8 +392,8 @@ def per_game_loss(kind: str, pred, y) -> np.ndarray:
 
 
 def paired_bootstrap(loss_a: np.ndarray, loss_b: np.ndarray, blocks: np.ndarray, *, reps: int = 2000,
-                     seed: int = 7) -> dict[str, float]:
-    """mean(loss_a − loss_b) 與 95% CI；以比賽日（ET）為區塊重抽，保留同日比賽的相關性。"""
+                     seed: int = 7, level: float = 95.0) -> dict[str, float]:
+    """mean(loss_a − loss_b) 與信賴區間（預設 95%）；以比賽日（ET）為區塊重抽，保留同日比賽的相關性。"""
     diff = np.asarray(loss_a) - np.asarray(loss_b)
     uniq, inv = np.unique(blocks, return_inverse=True)
     sums = np.bincount(inv, weights=diff)
@@ -403,7 +403,7 @@ def paired_bootstrap(loss_a: np.ndarray, loss_b: np.ndarray, blocks: np.ndarray,
     for r in range(reps):
         pick = rng.integers(0, len(uniq), len(uniq))
         stats[r] = sums[pick].sum() / cnts[pick].sum()
-    lo, hi = np.percentile(stats, [2.5, 97.5])
+    lo, hi = np.percentile(stats, [(100 - level) / 2, (100 + level) / 2])
     return {"mean_diff": float(diff.mean()), "ci_lo": float(lo), "ci_hi": float(hi),
             "p_better": float((stats < 0).mean())}
 
