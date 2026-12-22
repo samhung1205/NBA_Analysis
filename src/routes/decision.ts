@@ -25,7 +25,7 @@ import * as dq from '../db/decision-queries'
 import { getCurrentUser } from '../lib/auth'
 import { formatTpe, todayTpe, tpeDateString } from '../lib/time'
 import {
-  DECISION_VERSION, GROUP_TEXT, TAIWAN_ODDS_TEXT, day, diagnosticOpportunity, evaluateBet, iso, json, num, readiness, riskStateOf,
+  DECISION_VERSION, GROUP_TEXT, TAIWAN_ODDS_TEXT, anchorOf, day, diagnosticOpportunity, evaluateBet, iso, json, num, readiness, riskStateOf,
   shapeOpportunity, shapeSnapshot,
 } from '../lib/decision'
 
@@ -162,7 +162,7 @@ function displayGame(g: any, snap: any, opps: any[], pred: any, keyAbsences: num
     remaining_game_amount: num(sg?.remaining_game_amount),
     actual_bet_ids: sg?.actual_bet_ids ?? [],
     paper_decision: sg?.paper_decision ?? null,
-    taiwan: mine.filter((o) => o.scope_kind === 'taiwan_primary'),
+    taiwan: mine.filter((o) => o.scope_kind === 'taiwan_primary').map((o) => ({ ...o, market_anchor: anchorOf(sg?.market_anchor, o) })),
     // 國際盤只作診斷：精簡欄位（見 diagnosticOpportunity），台彩列維持完整
     international: mine.filter((o) => o.scope_kind !== 'taiwan_primary').map(diagnosticOpportunity),
   }

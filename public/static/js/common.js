@@ -456,6 +456,22 @@ const NBA = {
     return `<span class="x-ev">${ev}</span>`;
   },
   /**
+   * 國際盤檢核（Python 物化；只提醒，不影響額度）。只有模型過線的選項才下「支持／不支持」的結論。
+   * 回傳 null = 舊資料沒有檢核。
+   */
+  anchorCheck(o) {
+    const a = o?.market_anchor;
+    if (!a) return null;
+    if (a.status !== 'ok' || a.ev === null || a.ev === undefined) {
+      const why = a.reason === 'h1_not_supported' ? '沒有國際上半場盤可對照' : a.reason === 'not_enough_international_books' ? '國際盤家數不足或過舊' : '缺少檢核資料';
+      return { state: 'unavailable', label: '無法檢核', ev: null, why };
+    }
+    if (!this.isCrossing(o)) return { state: 'none', label: '', ev: a.ev, books: a.n_books };
+    return a.ev > 0
+      ? { state: 'supported', label: '國際盤也支持', ev: a.ev, books: a.n_books }
+      : { state: 'unsupported', label: '國際盤不支持', ev: a.ev, books: a.n_books };
+  },
+  /**
    * 過線圖（SPEC §5.6）：軸固定 45%–75%，超出貼齊邊緣；黑直線 = 損益兩平，圓點 = 模型。
    * push_prob > 0 時損益兩平不等於 raw_implied_prob，不畫圖。
    */

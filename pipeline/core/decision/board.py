@@ -18,6 +18,7 @@ Decision board（decision-v1；純函式：輸入 DB 列 → 一個 user × bett
     risk_cap_reached              剩餘額度 = 0
     qualified                     有正的新增額度（資料品質旗標 → status_group = review）
 國際盤（Odds API）只輸出 diagnostic（EV 等），永遠沒有額度、不是台彩證據。
+games[].market_anchor（market-anchor-v1）只是提醒：不影響 qualification / 額度 / decision_status / 排序。
 """
 from __future__ import annotations
 
@@ -28,6 +29,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
+from .. import market_anchor
 from ..execution.asof import quote_is_stale
 from ..execution.policy import StrategyScope
 from ..pricing.alignment import latest_snapshots_as_of, select_prediction
@@ -165,6 +167,17 @@ def _prediction_summary(pred_rows: list[dict], gid: int, now: datetime) -> dict 
             "h1_margin": (h - a) if (h is not None and a is not None) else None,
             "h1_total": (h + a) if (h is not None and a is not None) else None,
             "data_quality_flags": list(((fj.get("data_quality") or {}).get("flags")) or [])}
+
+
+def _anchor_check(inp: "BoardInputs", game: dict, now: datetime, outcomes: list[dict]) -> dict | None:
+    """國際盤檢核；只對未開賽且有台彩 outcome 的比賽計算。"""
+    if not outcomes or (game.get("status") or "scheduled") != "scheduled" \
+            or ensure_utc(parse_utc(game["date_utc"])) <= now:
+        return None
+    gid = int(game["id"])
+    pred = select_prediction(inp.pred_rows, gid, now)
+    return market_anchor.game_check([r for r in inp.odds_rows if int(r["game_id"]) == gid],
+                                    pred.row if pred else None, outcomes, now)
 
 
 def _floor_amount(x: float) -> float:
@@ -408,7 +421,8 @@ def build_board(inp: BoardInputs) -> BoardResult:
             "remaining_game_amount": (None if (used is None or base is None)
                                       else max(0.0, pol.max_game_fraction - used) * base),
             "actual_bet_ids": sorted(b.bet_id for b in day_bets if b.active and b.game_id == gid),
-            "paper_decision": paper.get(gid) if inp.paper is not None else None})
+            "paper_decision": paper.get(gid) if inp.paper is not None else None,
+            "market_anchor": _anchor_check(inp, g, now, mine)})
 
     # ---- 8. 摘要 / bankroll / evidence ---- #
     rem_day = None if expo.day_fraction is None else max(0.0, pol.max_day_fraction - expo.day_fraction)

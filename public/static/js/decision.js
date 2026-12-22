@@ -229,8 +229,29 @@
       <td class="t-num dc-c-wide">${NBA.odds(o.decimal_odds)}</td>
       <td class="t-num dc-c-wide">${push ? '—' : pct(o.raw_implied_prob)}</td>
       <td class="t-num t-model">${pct(o.model_prob)}</td>
-      <td class="t-ev">${NBA.crossTag(o, { stale: NBA.isStaleOpp(o) })}</td>
+      <td class="t-ev">${NBA.crossTag(o, { stale: NBA.isStaleOpp(o) })}${anchorTag(o)}</td>
     </tr>`;
+  }
+
+  /** 選項列的國際盤檢核：只標模型過線的選項 */
+  function anchorTag(o) {
+    const a = NBA.anchorCheck(o);
+    return a?.label && NBA.isCrossing(o) ? `<span class="dc-anchor-tag">${esc(a.label)}</span>` : '';
+  }
+
+  /** 明細的國際盤檢核 */
+  function anchorDetail(o) {
+    const a = NBA.anchorCheck(o);
+    if (!a) return '';
+    const head = `<h3 class="dc-h3">國際盤檢核</h3>`;
+    if (a.state === 'unavailable') return `${head}<p class="p-note">無法檢核：${esc(a.why)}。</p>`;
+    const text = {
+      unsupported: '用國際盤換算後不是正期望值，模型可能看錯。',
+      supported: '用國際盤換算後也是正期望值。',
+      none: '',
+    }[a.state];
+    return `${head}<dl class="dc-kv"><div class="dc-kv-strong"><dt>${esc(a.label || '用國際盤算的期望值')}</dt><dd class="p-num">${esc(NBA.signedPct(a.ev))}</dd></div></dl>
+      <p class="p-note">${text}${a.books ? `至少 ${esc(a.books)} 家國際盤的中位數，` : ''}只作提醒，不改變可下金額。</p>`;
   }
 
   function missingNotes(d) {
@@ -318,6 +339,7 @@
       </div>
       ${NBA.crossChart(o)}
       <p class="dc-d-probs"><span>要贏過 <span class="p-num">${push ? '—' : pct(o.raw_implied_prob)}</span></span><span>模型 <span class="p-num">${pct(o.model_prob)}</span></span></p>
+      ${anchorDetail(o)}
       <h3 class="dc-h3">能下多少</h3>
       <dl class="dc-kv">
         <div><dt>四分之一 Kelly</dt><dd class="p-num">約 ${pct(o.fractional_kelly_fraction)}</dd></div>

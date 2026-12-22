@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createSessionToken } from '../src/lib/auth.ts'
 import routes from '../src/routes/decision.ts'
 import { attachSizing } from '../src/lib/sizing.ts'
+import { anchorOf } from '../src/lib/decision.ts'
 import { renderSeed } from './render-seed.mjs'
 
 let passed = 0
@@ -237,6 +238,16 @@ await test('sizing summary uses the latest exposure from Postgres dates and D1 s
       assert.equal(new Date(summary.analysis_as_of).getTime(), Date.parse('2026-12-21T04:00:00Z'))
     }
   }
+})
+
+await test('market anchor check is mapped by quote and side and never invented', () => {
+  const a = { status: 'ok', n_books: { margin: 7, total: 8 }, checks: { '10:home': { prob: 0.4, ev: -0.2 } } }
+  const at = (anchor, odds_snapshot_id, side, period = 'full_game') => anchorOf(anchor, { odds_snapshot_id, side, period })
+  assert.deepEqual(at(a, 10, 'home'), { status: 'ok', reason: null, prob: 0.4, ev: -0.2, n_books: 7 })
+  assert.equal(at(a, 10, 'away').ev, null); assert.equal(at(a, 11, 'home').status, 'unavailable')
+  assert.equal(at(a, 10, 'home', 'h1').reason, 'h1_not_supported')
+  assert.equal(at({ status: 'unavailable', reason: 'not_enough_international_books' }, 10, 'home').reason, 'not_enough_international_books')
+  assert.equal(at(null, 10, 'home'), null); assert.equal(at(undefined, 10, 'home', 'h1'), null)
 })
 
 console.log(`\n${passed} passed`)

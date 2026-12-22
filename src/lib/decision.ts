@@ -117,6 +117,24 @@ export function shapeOpportunity(r: any) {
 }
 
 /**
+ * 國際盤檢核（market-anchor-v1）：把 Python 物化在 games[].market_anchor 的結果對到台彩 outcome（只對照，不計算、不影響額度）。
+ * 舊 snapshot 沒有這個欄位 → null；全場以外的玩法 → 無法檢核。
+ */
+export function anchorOf(anchor: any, o: { odds_snapshot_id: number | null; side: any; period: any }) {
+  if (!anchor) return null
+  if (o.period !== 'full_game') return { status: 'unavailable', reason: 'h1_not_supported', prob: null, ev: null, n_books: null }
+  const hit = anchor.status === 'ok' ? anchor.checks?.[`${o.odds_snapshot_id}:${o.side}`] : null
+  const books = Object.values(anchor.n_books ?? {}).map(Number)
+  return {
+    status: hit ? 'ok' : 'unavailable',
+    reason: hit ? null : anchor.reason ?? 'outcome_not_checked',
+    prob: num(hit?.prob),
+    ev: num(hit?.ev),
+    n_books: books.length ? Math.min(...books) : null,
+  }
+}
+
+/**
  * 決策中心的國際盤列（international_diagnostic）只作對照：頁面只列 莊家 / 選項 / 賠率 / 期望值。
  * 這裡從 shapeOpportunity 的結果挑出顯示與界線需要的欄位（值不變、不重算）：
  * scope / evidence 標記、decision_status / status_group、capacity_valid 與（物化值為 null 的）金額欄位都保留，

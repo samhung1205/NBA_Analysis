@@ -536,4 +536,16 @@ test('前往登入的網址會帶回原頁、篩選和日期，且通過站內�
   assert.equal(back(NBA.loginHref('/games/12', '')), '/games/12')
 })
 
+test('國際盤檢核：只有模型過線的選項才下結論，缺資料時說明無法檢核', () => {
+  const o = (ev, a) => outcome('home', { ev_per_unit: ev, market_anchor: a })
+  const ok = (ev) => ({ status: 'ok', reason: null, prob: 0.5, ev, n_books: 8 })
+  assert.equal(NBA.anchorCheck(o(0.05, undefined)), null)
+  assert.equal(NBA.anchorCheck(o(0.05, ok(-0.1))).label, '國際盤不支持')
+  assert.equal(NBA.anchorCheck(o(0.05, ok(0))).label, '國際盤不支持')
+  assert.equal(NBA.anchorCheck(o(0.05, ok(0.01))).label, '國際盤也支持')
+  assert.equal(NBA.anchorCheck(o(-0.05, ok(-0.1))).label, '')
+  const h1 = NBA.anchorCheck(o(0.05, { status: 'unavailable', reason: 'h1_not_supported', ev: null }))
+  deq([h1.label, h1.ev, h1.why], ['無法檢核', null, '沒有國際上半場盤可對照'])
+})
+
 console.log(`\n${passed} passed`)

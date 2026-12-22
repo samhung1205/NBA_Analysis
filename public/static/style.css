@@ -741,6 +741,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 }
 .dc-pick-sub { display: none; font-size: 13px; color: var(--muted); }
 .dc-pick-main { font-size: 15px; font-weight: 700; }
+.dc-anchor-tag { display: block; margin-top: 4px; font-family: var(--font-text); font-size: 13px; font-weight: 700; color: var(--ink); }
 .dc-missing { margin-top: 32px; }
 .dc-h3 { margin: 0 0 4px; font-size: 16px; font-weight: 700; }
 .dc-notes { margin: 0; padding-left: 1.2em; list-style: disc; font-size: 14px; line-height: 1.75; }

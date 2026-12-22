@@ -334,6 +334,7 @@ cd pipeline
 .venv/bin/python run_production_check.py --json          # machine readable
 .venv/bin/python run_data_audit.py                       # KEEP / REVIEW / SAFE TO REMOVE
 .venv/bin/python run_model_monitor.py --days 14 --output artifacts/model-monitor-latest.json  # 實際賽前預測評估；不重訓、不寫 DB
+.venv/bin/python run_market_anchor.py  # 國際盤定錨 vs ml-v2.0 前瞻比較；唯讀
 .venv/bin/python scheduler.py --print-next-runs          # next trigger per job
 .venv/bin/python run_notify.py --job system --dry-run     # Telegram alert that would be sent now (no send / write)
 ```
