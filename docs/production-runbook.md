@@ -351,6 +351,8 @@ Recent model evaluation: [2026-10-29 review](model-review-2026-10-29.md). The re
 
 新增三個排程，合計 25 個：`impact_train`（每小時 :40）、`impact_capture`（每 3 分鐘）、`model_review`（每日 18:45）。並行預測須設定 `PLAYER_IMPACT_SHADOW_ENABLED=true`；移除變數即停止，保留已存的列。資料庫達 470 MB 時停止寫入並行預測。兩者都不改正式預測、定價或額度。訓練與擷取限用一個執行緒，訓練上限 10 分鐘；第一次正式訓練曾因執行緒過多逾時並拖慢正式預測，若再發生先移除變數。規則、檢查與部署紀錄見 [並行預測設計](player-impact-shadow-design-2026-12-22.md)。
 
+2026-12-23 起同一組排程也訓練並記錄總分（`player-total-shadow-v1`），預設隨 `PLAYER_IMPACT_SHADOW_ENABLED` 啟用；設定 `PLAYER_TOTAL_SHADOW_ENABLED=false` 可單獨停用總分，勝負與分差照常。第一次訓練實測記憶體高點 1,417 MiB、137 秒；之後若接近 2 GB 上限，先停用總分再檢查。見 [總分並行預測設計](player-total-shadow-design-2026-12-23.md)。
+
 ### 2026-12-18 Railway 記憶體節費與回滾
 
 排程註冊延後載入 pandas / NumPy。NBA Stats 的賽程備援與 box score 在獨立行程執行，保留主行程的來源斷路器、重試策略與 DB 寫入。模型報表每半小時由 monitor 子行程產生，沿用 volume 快取。台彩每 15 秒清理逾期任務並更新心跳，有 queued 才釋放鎖並派 browser_sync 子行程重新取鎖認領。兩項工作上限分別為 25、15 分鐘。容器使用 MALLOC_ARENA_MAX=2。沒有變更模型、計算公式、排程頻率或 schema。
