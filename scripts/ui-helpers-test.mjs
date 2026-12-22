@@ -104,7 +104,7 @@ test('比較表每種玩法只列 EV 較高的一邊、依 EV 由高到低、沒
 test('過線圖：整數盤（push_prob > 0）不畫圖，改寫退款機率', () => {
   assert.match(NBA.crossChart(outcome('over', { push_prob: 0.021 })), /整數盤，退款機率 2\.1%/)
   const chart = NBA.crossChart(outcome('under', { raw_implied_prob: 0.571, model_prob: 0.80, ev_per_unit: 0.4 }))
-  assert.match(chart, /aria-label="損益兩平 57\.1%，模型 80\.0%，已過線"/)
+  assert.match(chart, /aria-label="損益兩平 57\.1%，模型 80\.0%，模型過線"/)
   assert.match(chart, /x-dot" style="left:100\.0%/) // 超出 75% 貼齊右緣
 })
 
@@ -115,9 +115,9 @@ test('1 沒有預測 → 2 沒盤口五五波 → 3 沒盤口 → 4 有過線 �
   assert.equal(NBA.gameHeadline(game({ hwp: 0.70 })), '模型看好騎士，勝率 70.0%。')
   const cross = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
   // 勝率不到 55% 時首頁也先說五五波，和單場頁一致（REVIEW-0-7 B7）
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.52, markets: cross })), '幾乎五五波，過線的是上半場大小 小\u00A0115.5。')
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.52, markets: cross })), '幾乎五五波，模型過線的是上半場大小 小\u00A0115.5。')
   const none = [market('ml', [outcome('home', { model_prob: 0.66, ev_per_unit: -0.07 }), outcome('away', { model_prob: 0.34 })])]
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.3, markets: none })), '模型看好騎士，但台彩賠率下沒有過線選項。')
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.3, markets: none })), '模型看好騎士，但台彩賠率下沒有模型過線的選項。')
 })
 test('預測沒有盤口時，即使五五波也先檢查「沒有預測」', () => {
   assert.equal(NBA.gameHeadline(game({ pred: false, markets: [] })), '還沒有模型預測。')
@@ -128,11 +128,11 @@ test('沒有比賽、沒有盤口、有盤口沒過線、有過線', () => {
   assert.equal(NBA.homeHeadline([], '今天').text, '這天沒有比賽')
   assert.equal(NBA.homeHeadline([game(), game()], '明天').text, '明天 2 場，台彩還沒開盤')
   const none = [market('ml', [outcome('home'), outcome('away')]), market('total', [outcome('over'), outcome('under')])]
-  assert.equal(NBA.homeHeadline([game({ markets: none })], '今天').text, '今天 4 個選項，沒有一個過線')
+  assert.equal(NBA.homeHeadline([game({ markets: none })], '今天').text, '今天 4 個選項，模型都沒有過線')
   const one = [market('ml', [outcome('home', { edge_vs_fair: 0.05, ev_per_unit: -0.01 }), outcome('away')]),
     market('total', [outcome('over', { ev_per_unit: 0.03 }), outcome('under')])]
   deq({ ...NBA.homeHeadline([game({ markets: one }), game()], '今天') },
-    { kind: 'crossing', text: '今天 4 個選項，只有 1 個過線', n: 4, m: 1 })
+    { kind: 'crossing', text: '今天 4 個選項，1 個模型過線', n: 4, m: 1 })
 })
 test('有台彩原始盤口但尚未定價時不說「還沒開盤」；全部開賽另行說明', () => {
   assert.equal(NBA.homeHeadline([game({ twsport: { ml: { home_odds: 1.8 } } })], '今天').kind, 'not_priced')
@@ -161,7 +161,7 @@ test('單場大標依序：已開賽或結束 → 沒預測 → 沒台彩定價 
   const finNoPred = { ...game({ pred: false, status: 'final' }), score: { home: 112, away: 105 } }
   assert.equal(NBA.matchupHeadline(finNoPred).text, '騎士贏 7 分，這場沒有模型預測')
   const fin = { ...game({ hwp: 0.3, status: 'final' }), score: { home: 101, away: 110 } }
-  deq({ ...NBA.matchupHeadline(fin) }, { line1: '馬刺贏 9 分', pre: '模型賽前看好馬刺，結果相符', red: '', post: '', text: '馬刺贏 9 分，模型賽前看好馬刺，結果相符' })
+  deq({ ...NBA.matchupHeadline(fin) }, { line1: '馬刺贏 9 分', pre: '模型賽前看好馬刺，結果相符', mark: '', post: '', text: '馬刺贏 9 分，模型賽前看好馬刺，結果相符' })
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.7 })).text, '模型看好騎士，台彩還沒開盤')
   // 勝率看好馬刺、預測比分卻是騎士領先：以勝率為準，大標不寫分差（phase-8 SPEC §8.2）
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.3 })).text, '模型看好馬刺，台彩還沒開盤')
@@ -170,12 +170,12 @@ test('單場大標依序：已開賽或結束 → 沒預測 → 沒台彩定價 
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.52 })).line1, '幾乎五五波，模型只略偏騎士')
   const one = [market('ml', [outcome('home'), outcome('away')]), market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
   const h1 = NBA.matchupHeadline(game({ hwp: 0.3, markets: one }))
-  deq([h1.pre, h1.red, h1.post], ['但只有', '上半場大小 小\u00A0115.5', '過線'])
+  deq([h1.pre, h1.mark, h1.post], ['模型過線的只有', '上半場大小 小\u00A0115.5', ''])
   const two = [...one, market('spread', [outcome('home', { display_line: 4.5, ev_per_unit: 0.01 }), outcome('away', { display_line: -4.5 })])]
   const h2 = NBA.matchupHeadline(game({ hwp: 0.3, markets: two }))
-  deq([h2.pre, h2.red, h2.post], ['過線的是', '上半場大小 小\u00A0115.5', ' 等 2 個'])
+  deq([h2.pre, h2.mark, h2.post], ['模型過線的是', '上半場大小 小\u00A0115.5', ' 等 2 個'])
   const none = [market('ml', [outcome('home', { edge_vs_fair: 0.03, ev_per_unit: -0.01 }), outcome('away')])]
-  assert.equal(NBA.matchupHeadline(game({ hwp: 0.3, markets: none })).pre, '但台彩賠率下沒有過線選項')
+  assert.equal(NBA.matchupHeadline(game({ hwp: 0.3, markets: none })).pre, '但台彩賠率下沒有模型過線的選項')
 })
 test('因素依絕對值取前 8 項；負值有利客隊、正值有利主隊；說明句計數正確', () => {
   const contributions = [0.05, -0.28, -0.23, 0.2, -0.2, -0.19, -0.18, -0.17, -0.13, 0.01, -0.3]
@@ -220,7 +220,8 @@ test('國際盤家數只算台彩以外已定價的莊家；傷病依嚴重程�
 
 console.log('\n▌決策中心（SPEC §7）')
 const opp = (o = {}) => ({ game_id: 1, market: 'spread', side: 'home', display_line: -3.5, ev_per_unit: 0.05, decision_status: 'qualified',
-  status_group: 'actionable', capacity_valid: true, suggested_stake_amount: 200, display_rank: 1, ...o })
+  status_group: 'actionable', capacity_valid: true, suggested_stake_amount: 200, display_rank: 1,
+  market_anchor: { status: 'ok', ev: 0.02, stake: 0.004, n_books: 5 }, ...o })
 const dgame = (id, taiwan, tip = '2026-12-16T01:00:00Z') => ({ game_id: id, tipoff_utc: tip, home: { abbr: 'CLE' }, away: { abbr: 'SAS' }, taiwan, international: [] })
 const board = (o = {}) => ({ status: 'ok', materialized: true, risk_state: { capacity_valid: true }, bankroll: { configured: true, currency: 'TWD' },
   games: [dgame(1, [opp(), opp({ market: 'total', side: 'under', ev_per_unit: 0.03 })])], ...o })
@@ -234,18 +235,39 @@ test('大標套用第一個符合的條件（順序依 §7.1）', () => {
   assert.equal(h(board({ bankroll: { configured: false } })).action, 'ledger')
   assert.equal(h(board({ games: [dgame(1, [])] })).text, '先同步台彩盤口')
   const stale = h(board({ games: [dgame(1, [opp({ decision_status: 'stale_odds', status_group: 'blocked' }), opp({ ev_per_unit: 0.01, decision_status: 'stale_odds', status_group: 'blocked' }), opp({ ev_per_unit: -0.02, status_group: 'inactive', decision_status: 'no_positive_ev' })])] }))
-  deq({ t: stale.text, red: stale.red, a: stale.action }, { t: '先同步盤口，再看 2 個過線選項', red: '2 個過線選項', a: 'sync' })
-  assert.equal(h(board()).text, '2 個過線選項，各自最多 200 元')
-  assert.equal(h(board({ games: [dgame(1, [opp()])] })).text, '1 個過線選項，最多 200 元')
-  assert.equal(h(board({ games: [dgame(1, [opp(), opp({ suggested_stake_amount: 150 })])] })).text, '2 個過線選項')
-  assert.equal(h(board({ games: [dgame(1, [opp({ ev_per_unit: -0.01, status_group: 'inactive' })])] })).text, '今天沒有過線選項')
-  assert.equal(NBA.decisionHeadline(board({ games: [dgame(1, [opp({ ev_per_unit: -0.01, status_group: 'inactive' })])] }), '明天').text, '明天沒有過線選項')
+  deq({ t: stale.text, red: stale.red, a: stale.action }, { t: '先同步盤口，再看 2 個模型過線選項', red: '', a: 'sync' })
+  assert.equal(h(board()).text, '2 個可下選項，各自最多 200 元')
+  assert.equal(h(board({ games: [dgame(1, [opp()])] })).text, '1 個可下選項，最多 200 元')
+  assert.equal(h(board({ games: [dgame(1, [opp(), opp({ suggested_stake_amount: 150 })])] })).text, '2 個可下選項')
+  assert.equal(h(board({ games: [dgame(1, [opp({ ev_per_unit: -0.01, status_group: 'inactive' })])] })).text, '今天沒有可下的選項')
+  assert.equal(NBA.decisionHeadline(board({ games: [dgame(1, [opp({ ev_per_unit: -0.01, status_group: 'inactive' })])] }), '明天').text, '明天沒有可下的選項')
+})
+test('decision-v2：國際盤不支持或無法檢核的過線選項不算可下、不用紅色，並說明原因', () => {
+  const no = opp({ decision_status: 'anchor_not_supported', status_group: 'inactive', capacity_valid: false, market_anchor: { status: 'ok', ev: 0, n_books: 5 } })
+  const unknown = opp({ market: 'h1_total', decision_status: 'anchor_unavailable', status_group: 'blocked', capacity_valid: false,
+    market_anchor: { status: 'unavailable', reason: 'h1_not_supported', ev: null } })
+  const b = board({ games: [dgame(1, [no, unknown, no])] })
+  assert.equal(NBA.decisionHeadline(b).text, '今天沒有可下的選項')
+  assert.equal(NBA.crossingBreakdown(b), '模型過線 3 個：2 個國際盤不支持，1 個無法檢核。')
+  assert.equal(NBA.crossingBreakdown(board({ games: [dgame(1, [opp(), unknown])] })), '模型過線 2 個：1 個可下，1 個無法檢核。')
+  assert.equal(NBA.crossingBreakdown(board({ games: [dgame(1, [opp({ ev_per_unit: -0.1 })])] })), '')
+  assert.equal(NBA.anchorCheck(no).state, 'unsupported')
+  assert.equal(NBA.isActionable(no) || NBA.isActionable(unknown), false)
+  // 國際盤 EV 四捨五入成 0 但已通過（有 stake）→ 仍是支持
+  assert.equal(NBA.anchorCheck(opp({ market_anchor: { status: 'ok', ev: 0, stake: 0, n_books: 3 } })).state, 'supported')
+  assert.match(NBA.crossTag(opp(), { actionable: true }), /x-tag is-go/)
+  assert.doesNotMatch(NBA.crossTag(no), /is-go/)
+})
+test('decision-v1 的舊快照：qualified 但國際盤不支持或沒有檢核，不當成可下', () => {
+  assert.equal(NBA.isActionable(opp({ market_anchor: { status: 'ok', ev: -0.1, n_books: 5 } })), false)
+  assert.equal(NBA.isActionable(opp({ market_anchor: null })), false)
+  assert.equal(NBA.isActionable(opp({ market_anchor: { status: 'ok', ev: 0.01, n_books: 5 } })), true)
 })
 test('額度無效時大標不寫金額；有一個過線選項過舊時不算全部過舊', () => {
   const b = board({ games: [dgame(1, [opp({ capacity_valid: false }), opp({ market: 'total', capacity_valid: false })])] })
-  assert.equal(NBA.decisionHeadline(b).text, '2 個過線選項')
+  assert.equal(NBA.decisionHeadline(b).text, '2 個可下選項')
   const mixed = board({ games: [dgame(1, [opp(), opp({ market: 'total', decision_status: 'stale_odds', status_group: 'blocked' })])] })
-  assert.equal(NBA.decisionHeadline(mixed).text, '1 個過線選項，最多 200 元')
+  assert.equal(NBA.decisionHeadline(mixed).text, '1 個可下選項，最多 200 元')
 })
 test('選項攤平後依期望值排序、沒有期望值排最後；篩選只看 ev_per_unit 與玩法', () => {
   const b = board({ games: [
@@ -394,11 +416,11 @@ test('A3 比較表窄版：第一欄有 玩法／選項／賠率與損益兩平 
 })
 test('B7 首頁結論句：勝率不到 55% 時，有沒有過線都先說五五波', () => {
   const none = [market('total', [outcome('over', { display_line: 224.5 }), outcome('under', { display_line: 224.5 })])]
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.505, markets: none })), '幾乎五五波，台彩賠率下沒有過線選項。')
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.6, markets: none })), '模型看好騎士，但台彩賠率下沒有過線選項。')
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.505, markets: none })), '幾乎五五波，台彩賠率下沒有模型過線的選項。')
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.6, markets: none })), '模型看好騎士，但台彩賠率下沒有模型過線的選項。')
   const two = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })]),
     market('total', [outcome('over', { display_line: 224.5, ev_per_unit: 0.02 }), outcome('under', { display_line: 224.5 })])]
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.495, markets: two })), '幾乎五五波，過線的是上半場大小 小 115.5 等 2 個。')
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.495, markets: two })), '幾乎五五波，模型過線的是上半場大小 小 115.5 等 2 個。')
 })
 test('B8 部分資料來源異常：列出 error、blocked、stale、not_configured 的元件，含頁尾四項以外的來源', () => {
   const comp = (key, status, label = key) => ({ key, status, label })
@@ -444,7 +466,7 @@ test('預測分差留在「完整資料」，一位小數；單場大標只有�
   assert.equal(NBA.marginText(game()), '預測分差：騎士多 4.1 分。')
   assert.equal(NBA.marginText(game({ pred: false })), '')
   const one = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
-  assert.equal(NBA.matchupHeadline(game({ hwp: 0.7, markets: one })).text, '模型看好騎士，但只有上半場大小 小\u00A0115.5過線')
+  assert.equal(NBA.matchupHeadline(game({ hwp: 0.7, markets: one })).text, '模型看好騎士，模型過線的只有上半場大小 小\u00A0115.5')
 })
 
 console.log('\n▌警示標籤與紅色（phase-8 SPEC §8.1）')
@@ -458,11 +480,10 @@ test('錯誤訊息加「錯誤」標籤並跳脫內容；其他訊息只有文�
   NBA.showMessage(ok, 'rec-msg', '', '送出中…')
   deq(ok, { className: 'rec-msg', textContent: '送出中…' })
 })
-test('--red 只出現在過線的樣式；--alert 只出現在警示標籤', () => {
+test('--red 只出現在決策中心可下的樣式；--alert 只出現在警示標籤', () => {
   const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2]])
   const using = (name) => rules.filter(([, body]) => body.includes(`var(${name})`)).map(([sel]) => sel)
-  deq(using('--red'), ['.p-red', '.x-table tr.is-cross .t-model', '.x-chart.is-cross .x-seg', '.x-chart.is-cross .x-dot', '.x-tag', '.x-tag-stale',
-    '.x-pill', '.x-pill-stale', '.x-legend-dot.is-cross', '.gd-halves td.t-num.p-red'])
+  deq(using('--red'), ['.p-red', '.x-table tr.is-go .t-model', '.x-chart.is-go .x-seg', '.x-chart.is-go .x-dot', '.x-tag.is-go'])
   deq(using('--alert'), ['.p-alert'])
 })
 

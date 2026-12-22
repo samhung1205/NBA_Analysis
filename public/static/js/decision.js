@@ -79,7 +79,7 @@
     return NBA.ago(Math.round((Date.now() - new Date(iso).getTime()) / 60000));
   };
   const dayWord = (date) => (date === NBA.tpeDateStr(0) ? '今天' : date === NBA.tpeDateStr(1) ? '明天' : `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`);
-  const isOpen = (o) => o.status_group === 'actionable' || o.status_group === 'review';
+  const isOpen = (o) => NBA.isActionable(o);
   const canRecordPrimary = (o) => !!o.capacity_valid && isOpen(o);
 
   /* ----------------------------- 大標 ----------------------------- */
@@ -104,8 +104,8 @@
         const times = NBA.decisionOpps(d).filter(({ o }) => NBA.isCrossing(o)).map(({ o }) => o.odds_fetched_at).filter(Boolean).sort();
         return { tag: '賠率過舊', text: `台彩賠率是 ${times.length ? NBA.tpe(times[0], false) : '之前'} 抓的，目前可下額度是 0。同步後會重新計算期望值和額度。` };
       }
-      case 'open': return '可下金額已扣掉你在這個投注日實際下的注。過線不是下注建議；在台彩下注後，回來按「記錄下注」。平台不會自動下注。';
-      default: return `台彩 ${NBA.decisionOpps(d).length} 個選項的期望值都不為正。`;
+      case 'open': return `${NBA.crossingBreakdown(d)}可下，是模型和國際盤都算出正期望值；金額已扣掉你在這個投注日實際下的注，不保證獲利。在台彩下注後，回來按「記錄下注」。平台不會自動下注。`;
+      default: return NBA.crossingBreakdown(d) || `台彩 ${NBA.decisionOpps(d).length} 個選項的期望值都不為正。`;
     }
   }
 
@@ -208,7 +208,7 @@
       per = games.map((g) => btn(`game:${g.game_id}`, matchupShort(g))).join('');
     }
     return `<div class="dc-filters" role="group" aria-label="篩選選項">
-      <div class="dc-filter-main">${btn('all', '全部選項')}${btn('cross', '有過線')}${btn('full', '全場')}${btn('h1', '上半場')}</div>
+      <div class="dc-filter-main">${btn('all', '全部選項')}${btn('cross', '模型過線')}${btn('full', '全場')}${btn('h1', '上半場')}</div>
       ${per ? `<div class="dc-filter-games">${per}</div>` : ''}
     </div>`;
   }
@@ -217,7 +217,7 @@
     const k = esc(oppKey(o));
     const cross = NBA.isCrossing(o);
     const push = Number(o.push_prob) > 0;
-    return `<tr class="${selected ? 'is-selected' : ''}${cross ? ' is-cross' : ''}" data-k="${k}">
+    return `<tr class="${selected ? 'is-selected' : ''}${cross ? ' is-cross' : ''}${isOpen(o) ? ' is-go' : ''}" data-k="${k}">
       <td class="dc-c-wide">${esc(matchupShort(g))}</td>
       <td class="dc-c-wide">${esc(MARKET[o.market] || o.market)}</td>
       <th scope="row" class="dc-c-pick">
@@ -229,7 +229,7 @@
       <td class="t-num dc-c-wide">${NBA.odds(o.decimal_odds)}</td>
       <td class="t-num dc-c-wide">${push ? '—' : pct(o.raw_implied_prob)}</td>
       <td class="t-num t-model">${pct(o.model_prob)}</td>
-      <td class="t-ev">${NBA.crossTag(o, { stale: NBA.isStaleOpp(o) })}${anchorTag(o)}</td>
+      <td class="t-ev">${NBA.crossTag(o, { stale: NBA.isStaleOpp(o), actionable: isOpen(o) })}${anchorTag(o)}</td>
     </tr>`;
   }
 
@@ -244,14 +244,14 @@
     const a = NBA.anchorCheck(o);
     if (!a) return '';
     const head = `<h3 class="dc-h3">國際盤檢核</h3>`;
-    if (a.state === 'unavailable') return `${head}<p class="p-note">無法檢核：${esc(a.why)}。</p>`;
+    if (a.state === 'unavailable') return `${head}<p class="p-note">無法檢核：${esc(a.why)}${NBA.isCrossing(o) ? '，所以不可下' : ''}。</p>`;
     const text = {
-      unsupported: '用國際盤換算後不是正期望值，模型可能看錯。',
+      unsupported: '用國際盤換算後不是正期望值，模型可能看錯，所以不可下。',
       supported: '用國際盤換算後也是正期望值。',
       none: '',
     }[a.state];
     return `${head}<dl class="dc-kv"><div class="dc-kv-strong"><dt>${esc(a.label || '用國際盤算的期望值')}</dt><dd class="p-num">${esc(NBA.signedPct(a.ev))}</dd></div></dl>
-      <p class="p-note">${text}${a.books ? `至少 ${esc(a.books)} 家國際盤的中位數，` : ''}只作提醒，不改變可下金額。</p>`;
+      <p class="p-note">${text}${a.books ? `至少 ${esc(a.books)} 家國際盤的中位數，` : ''}換算成台彩這個盤口與賠率。</p>`;
   }
 
   function missingNotes(d) {
@@ -279,7 +279,7 @@
     const rows = NBA.decisionFilter(all, filterKey);
     if (!rows.some(({ o }) => oppKey(o) === selKey)) {
       const remembered = readSel(d.betting_day);
-      selKey = rows.some(({ o }) => oppKey(o) === remembered) ? remembered : oppKey(rows[0].o);
+      selKey = rows.some(({ o }) => oppKey(o) === remembered) ? remembered : oppKey((rows.find(({ o }) => isOpen(o)) || rows[0]).o);
     }
     const sel = rows.find(({ o }) => oppKey(o) === selKey);
     gamesEl.innerHTML = `
@@ -307,6 +307,8 @@
     if (NBA.isStaleOpp(o)) return '賠率過舊，同步後才會開放額度。';
     if (o.status_group === 'recorded') return '這個選項已記錄過下注，不再補單。';
     if (!NBA.isCrossing(o)) return '期望值不為正，沒有可下金額。';
+    if (o.decision_status === 'anchor_not_supported') return '模型過線，但國際盤不支持，不可下。';
+    if (o.decision_status === 'anchor_unavailable') return '模型過線，但國際盤無法檢核，不可下。';
     return o.status_text?.zh ? `${o.status_text.zh}。` : '目前沒有可下金額。';
   }
 
@@ -334,15 +336,16 @@
       <p class="dc-d-meta">${esc(matchupShort(g))}，${esc(NBA.tpe(g.tipoff_utc, false))}<span class="dc-d-group">${esc(groupZh)}</span></p>
       <h2 class="dc-d-title" id="dc-detail-h">${esc(MARKET[o.market] || o.market)}　${esc(sidePlain(o, g))}</h2>
       <div class="dc-d-ev">
-        <div><p class="dc-d-label">期望值</p><p class="dc-d-evnum p-num${cross ? ' p-red' : ''}">${esc(NBA.signedPct(o.ev_per_unit))}</p></div>
+        <div><p class="dc-d-label">期望值</p><p class="dc-d-evnum p-num${isOpen(o) ? ' p-red' : ''}">${esc(NBA.signedPct(o.ev_per_unit))}</p></div>
         <div class="dc-d-odds"><p class="dc-d-label">台彩賠率</p><p class="dc-d-oddsnum p-num">${NBA.odds(o.decimal_odds)}</p></div>
       </div>
-      ${NBA.crossChart(o)}
+      ${NBA.crossChart(o, { actionable: isOpen(o) })}
       <p class="dc-d-probs"><span>要贏過 <span class="p-num">${push ? '—' : pct(o.raw_implied_prob)}</span></span><span>模型 <span class="p-num">${pct(o.model_prob)}</span></span></p>
       ${anchorDetail(o)}
       <h3 class="dc-h3">能下多少</h3>
       <dl class="dc-kv">
-        <div><dt>四分之一 Kelly</dt><dd class="p-num">約 ${pct(o.fractional_kelly_fraction)}</dd></div>
+        <div><dt>四分之一 Kelly（模型）</dt><dd class="p-num">約 ${pct(o.fractional_kelly_fraction)}</dd></div>
+        ${o.market_anchor?.stake != null && cross ? `<div><dt>四分之一 Kelly（國際盤，已套單筆上限）</dt><dd class="p-num">約 ${pct(o.market_anchor.stake)}</dd></div>` : ''}
         <div><dt>單筆上限</dt><dd class="p-num">${riskOk && e.max_bet_amount != null ? esc(yuan(e.max_bet_amount)) : '—'}</dd></div>
         <div><dt>同場剩餘</dt><dd class="p-num">${riskOk && g.remaining_game_amount != null ? esc(yuan(g.remaining_game_amount)) : '—'}</dd></div>
         <div class="dc-kv-strong"><dt>目前可下</dt><dd class="p-num">${esc(stake)}</dd></div>
@@ -377,7 +380,7 @@
       </details>
       ${intl.length ? `<details class="dc-more" data-k="intl|${g.game_id}">
         <summary data-fk="sum|intl|${g.game_id}">國際盤對照（${intl.length}），僅供診斷</summary>
-        <p class="p-note">國際盤不是台彩，不能在台彩下注，也不是台彩的證據；這裡不標過線。</p>
+        <p class="p-note">國際盤不是台彩，不能在台彩下注，也不是台彩的證據；只用來檢核上面的台彩選項。</p>
         <div class="p-scroll"><table class="p-table dc-intl"><caption class="sr-only">國際盤對照，僅供診斷</caption>
           <thead><tr><th scope="col">莊家</th><th scope="col">選項</th><th scope="col" class="t-num">賠率</th><th scope="col" class="t-num">期望值</th></tr></thead>
           <tbody>${intl.map((x) => `<tr><th scope="row">${esc(x.bookmaker)}</th><td>${esc(optionPlain(x, g))}</td><td class="t-num">${NBA.odds(x.decimal_odds)}</td><td class="t-num">${esc(NBA.signedPct(x.ev_per_unit))}</td></tr>`).join('')}</tbody>

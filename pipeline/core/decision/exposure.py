@@ -1,5 +1,5 @@
 """
-Actual-bet exposure controller（decision-v1；純函式，不連 DB）
+Actual-bet exposure controller（純函式，不連 DB）
 ------------------------------------------------------------
     actual_exposure(bets, day, day_start_bankroll)        → 使用者「真的已下注」在某個 betting day 占用的 risk-v1 額度
     rescale_with_actual(results, exposure, recorded, ...) → 台彩 D.3 理論機會在扣除實際下注後的新增額度

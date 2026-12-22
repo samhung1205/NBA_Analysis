@@ -2,7 +2,7 @@
  * 今日賽事（docs/redesign/SPEC.md §5）
  * ------------------------------------------------------------
  * 只讀目前選取日期的 /api/games?date=，加上頁面載入時讀一次 /api/metrics/prospective。
- * 勝率、過線、分類、結論句一律用 common.js 的共用函式；不在這裡重算機率、EV 或金額。
+ * 勝率、模型過線、分類、結論句一律用 common.js 的共用函式；不在這裡重算機率、EV 或金額。
  */
 
 (function () {
@@ -19,7 +19,7 @@
 
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const CATS = [
-    ['all', '全部'], ['cross', '有過線'], ['sure', '有把握'], ['lean', '略偏一邊'], ['even', '五五波'],
+    ['all', '全部'], ['cross', '模型過線'], ['sure', '有把握'], ['lean', '略偏一邊'], ['even', '五五波'],
   ];
   const SORTS = [['time', '時間'], ['conf', '把握高低']];
   const AUTO_OPEN_MAX = 3;
@@ -41,7 +41,7 @@
   const legend = () => {
     if (!legendEl) return;
     legendEl.innerHTML = `有把握是勝率 ${Math.round(NBA.PROB_SURE * 100)}% 以上，五五波是不到 ${Math.round(NBA.PROB_LEAN * 100)}%。`
-      + `${AUTO_OPEN_MAX} 場以內自動展開，超過就先收合。過線是指模型機率高過台彩賠率的損益兩平點，不是下注建議；`
+      + `${AUTO_OPEN_MAX} 場以內自動展開，超過就先收合。模型過線是指模型機率高過台彩賠率的損益兩平點，不是下注建議；`
       + `能不能下、能下多少只看<a href="/decision${state.date ? `?date=${encodeURIComponent(state.date)}` : ''}">決策中心</a>。`;
   };
 
@@ -104,8 +104,7 @@
     const word = dayWord(state.date);
     const h = NBA.homeHeadline(state.games, word);
     const [first, ...rest] = h.text.split('，');
-    let second = esc(rest.join('，'));
-    if (h.kind === 'crossing') second = second.replace(`${h.m} 個過線`, `<span class="p-red">${h.m} 個過線</span>`);
+    const second = esc(rest.join('，'));
     headlineEl.innerHTML = rest.length ? `${esc(first)}，<br>${second}` : esc(first);
 
     const open = state.games.filter((g) => g.status === 'scheduled');
@@ -115,12 +114,12 @@
     const sure = state.games.filter((g) => catOf(g) === 'sure').length;
     const sureText = sure ? `先看模型有把握的 ${sure} 場。` : `模型這天沒有勝率 ${Math.round(NBA.PROB_SURE * 100)}% 以上的場次。`;
     const lede = {
-      crossing: `過線，是指模型機率高過台彩賠率的損益兩平點。其他 ${h.n - h.m} 個照目前賠率計算，期望值都沒有大於 0。`
+      crossing: `模型過線，是指模型機率高過台彩賠率的損益兩平點，還要國際盤也支持才可下，以決策中心為準。其他 ${h.n - h.m} 個照目前賠率計算，期望值都沒有大於 0。`
         + `最舊的賠率是 ${esc(oldest)} 抓的，${syncLink}。`,
       no_crossing: `照目前台彩賠率計算，${h.n} 個選項的期望值都沒有大於 0。最舊的賠率是 ${esc(oldest)} 抓的，${syncLink}。`,
-      no_odds: `${sureText}開盤後，有過線選項的場次會標紅。`,
+      no_odds: `${sureText}開盤後，會標出模型過線的選項。`,
       not_priced: `台彩已有盤口，定價還沒算完。${sureText}`,
-      all_started: '比賽開始後，不再比較台彩過線選項。',
+      all_started: '比賽開始後，不再跟台彩賠率比較。',
       no_games: '可以換一天看看。',
     }[h.kind];
     ledeEl.innerHTML = lede || '';
@@ -152,14 +151,14 @@
   function pickCell(g) {
     if (g.status !== 'scheduled') return `<span class="gr-muted">${esc(STATUS_TEXT[g.status] || g.status)}</span>`;
     if (NBA.hasTwPricing(g)) {
-      // 與「有過線」分類同一範圍（含上半場獨贏），取 ev_per_unit 最大的一個
+      // 與「模型過線」分類同一範圍（含上半場獨贏），取 ev_per_unit 最大的一個
       const crossing = NBA.marketRows(g, { includeH1Ml: true }).filter((r) => NBA.isCrossing(r.outcome));
-      if (!crossing.length) return '<span class="gr-muted">沒有過線</span>';
+      if (!crossing.length) return '<span class="gr-muted">模型沒有過線</span>';
       const best = crossing[0];
       const stale = NBA.isStaleQuote(best.outcome);
       const notes = [stale ? NBA.alertTag('賠率過舊') : '', crossing.length > 1 ? `等 ${crossing.length} 個` : ''].filter(Boolean);
       const more = notes.length ? `<span class="gr-more">${notes.join(' ')}</span>` : '';
-      return `<span class="x-pill${stale ? ' x-pill-stale' : ''}">${esc(best.option)} <span class="p-num">${NBA.signedPct(best.outcome.ev_per_unit)}</span></span>${more}`;
+      return `<span class="x-pill">${esc(best.option)} <span class="p-num">${NBA.signedPct(best.outcome.ev_per_unit)}</span></span>${more}`;
     }
     const raw = Object.values(g.odds?.twsport || {}).some((v) => v);
     return `<span class="gr-muted">${raw ? '尚未定價' : '未開盤'}</span>`;
@@ -260,7 +259,7 @@
     const list = notes(g);
     const main = NBA.hasTwPricing(g)
       ? oddsTable(g)
-      : `${halvesTable(g)}<p class="p-note">${g.status === 'scheduled' ? '台彩開盤後，這裡會改成各玩法的過線比較。' : '比賽開始後，不再比較台彩過線選項。'}</p>`;
+      : `${halvesTable(g)}<p class="p-note">${g.status === 'scheduled' ? '台彩開盤後，這裡會改成各玩法和台彩賠率的比較。' : '比賽開始後，不再跟台彩賠率比較。'}</p>`;
     return `
       <button type="button" class="gr-head" aria-expanded="true" data-toggle="${g.id}">
         <span class="gr-time p-num">${NBA.tpe(g.date_utc, false)}</span>
@@ -290,7 +289,7 @@
       return `<article class="gr${open ? ' is-open' : ''}" data-game-id="${g.id}">${open ? openRow(g) : collapsedRow(g, showTime)}</article>`;
     }).join('');
     const header = list.length && !isOpen(list[0])
-      ? `<div class="gr-row gr-hd" aria-hidden="true"><span>時間</span><span class="gr-teams"><span>客隊</span><span class="gr-hd-score">預測比分</span><span>主隊</span></span><span class="gr-hd-lean">勝率偏向哪一邊</span><span>模型看好</span><span class="gr-pick">台彩過線選項</span></div>`
+      ? `<div class="gr-row gr-hd" aria-hidden="true"><span>時間</span><span class="gr-teams"><span>客隊</span><span class="gr-hd-score">預測比分</span><span>主隊</span></span><span class="gr-hd-lean">勝率偏向哪一邊</span><span>模型看好</span><span class="gr-pick">模型過線選項</span></div>`
       : '';
     listEl.innerHTML = header + rows;
     if (focusId != null) listEl.querySelector(`[data-toggle="${CSS.escape(String(focusId))}"]`)?.focus();

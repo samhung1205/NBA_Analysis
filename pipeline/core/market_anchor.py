@@ -2,7 +2,8 @@
 market-anchor-v1：以國際盤共識為中心的候選機率（純函式；docs/market-anchor-design-2026-12-22.md）
 ------------------------------------------------------------
 用途只有兩個：前瞻報告（core/production/anchor_report.py）與決策中心的「國際盤檢核」。
-**不**寫 predictions、不參與定價 / qualification / 注碼 / paper decision；國際盤不是台彩證據。
+**不**寫 predictions、不參與定價 / D.3 sizing / paper decision；國際盤不是台彩證據。
+decision-v2 起，決策中心用檢核結果否決台彩選項並限制注碼（規則在 core/decision，不在這裡）。
 
     中心    每家國際盤：盤口線 L 與去水機率 p（proportional-v1）→ L + σ·Φ⁻¹(p)；取各家中位數
     分佈    σ = 該場當時有效預測記錄的 dist-v2 尺度（gaussian），離散化規則與 models.distributions 相同，不新增參數。
@@ -107,25 +108,21 @@ def line_probability(anchor: dict, target: str, threshold: float) -> dict[str, f
     return {"probability_above": 1 - below_eq, "probability_push": push, "probability_below": below_eq - push}
 
 
-def check_outcome(anchor: dict, o: dict) -> dict[str, float] | None:
-    """一個台彩 outcome 在定錨機率下的 (勝率, EV)；不支援的玩法或缺值 → None。"""
+def judge_outcome(anchor: dict, o: dict) -> dict[str, float] | None:
+    """一個台彩 outcome 在定錨機率下的 勝 / 退 / 負 機率與 EV（未四捨五入）；不支援的玩法或缺值 → None。"""
     if (anchor.get("status") != OK or o.get("period") != "full_game" or o.get("model_target") not in TARGET_OF.values()
             or o.get("settlement_rule") not in SUPPORTED_RULES or o.get("comparator") not in ("gt", "lt")
             or o.get("decimal_odds") is None or o.get("model_threshold") is None):
         return None
     w, push, loss = win_push_loss(o["comparator"], line_probability(anchor, o["model_target"], float(o["model_threshold"])))
-    return {"prob": round(w, 4), "ev": round(expected_value(w, push, loss, float(o["decimal_odds"])), 4)}
+    return {"win": w, "push": push, "loss": loss, "ev": expected_value(w, push, loss, float(o["decimal_odds"]))}
+
+
+def check_outcome(anchor: dict, o: dict) -> dict[str, float] | None:
+    """顯示與報告用的檢核（四捨五入）；判斷一律用 judge_outcome。"""
+    j = judge_outcome(anchor, o)
+    return None if j is None else {"prob": round(j["win"], 4), "ev": round(j["ev"], 4)}
 
 
 def outcome_key(o: dict) -> str:
     return f"{int(o['odds_snapshot_id'])}:{o['side']}"
-
-
-def game_check(odds_rows: Iterable[dict], prediction_row: dict | None, outcomes: Iterable[dict], as_of: datetime
-               ) -> dict[str, Any]:
-    """決策中心用：定錨摘要 + 每個台彩全場 outcome 的檢核（key = odds_snapshot_id:side）。"""
-    a = build_anchor(odds_rows, as_of, model_scales(prediction_row))
-    if a["status"] == OK:
-        a["checks"] = {outcome_key(o): c for o in outcomes if (c := check_outcome(a, o)) is not None}
-        a.pop("scale")
-    return a

@@ -75,6 +75,8 @@
 
 ## 實作紀錄（第 1、2 階段）
 
+> 後續：[decision-v2](decision-v2-design-2026-12-22.md) 把決策中心檢核從提醒改成可否決選項、可縮小注碼。本文的定錨規則、版本與前瞻報告不變。
+
 - `pipeline/core/market_anchor.py`：凍結規則與純函式。決策中心在排程主行程內執行，因此只用標準函式庫；測試確認機率與 `dist-v2` 相同。
 - `pipeline/core/production/anchor_report.py`、`pipeline/run_market_anchor.py`：唯讀前瞻報告，不寫資料庫。
 

@@ -9,6 +9,8 @@ demo 帳號（demo@example.com）：
                     #2 legacy（D.5 以前的紀錄，origin = NULL）DEN @ OKC 明日 讓分主隊 1,000（placed_at BASE − 3 小時）
     decision board  明日 betting day：core.decision.board.build_board（與 production 同一函式）在 AS_OF = BASE − 1 分
                     以 seed 定價列（core.pricing.seed_fixture）為輸入、台彩-only D.3 + 實際下注 exposure 重新縮放
+    國際盤檢核      seed 的 odds_snapshots 每種玩法只有 1 筆國際盤，不到檢核要求的 3 家 → 這裡另造 3 家虛擬盤口
+                    （INTL_LINES，只在記憶體，不寫入 odds_snapshots），讓畫面同時有 可下 / 不支持 / 無法檢核
 
 seed 預測不是 production ml-v2.0（model_version = elo-v0.1-seed），production 的 as-of 選擇不會採用 →
 只在這裡用 candidate_selector / prediction_selector 把 seed 定價列直接當作候選（warnings 帶 seed_fixture）。
@@ -22,6 +24,7 @@ from datetime import timedelta
 from ..pricing.seed_fixture import BASE, _sql, seed_pricings
 from ..sizing import engine as sz
 from ..sizing.job import Selection
+from .. import market_anchor
 from . import bankroll as bk
 from . import board
 from . import evidence as ev
@@ -37,6 +40,8 @@ GAMES = {"0022500101": (1, BASE + timedelta(hours=24)), "0022500102": (2, BASE +
          "0022500103": (3, BASE + timedelta(hours=27))}
 DEMO = "demo@example.com"
 FUNDING = 100000.0
+# game_id → 3 家虛擬國際盤的（主隊讓分, 大小分）；第 3 場不給 → 無法檢核
+INTL_LINES = {1: (-0.5, 228.5), 2: (-5.0, 226.5)}
 BETS = [
     dict(id=1, nba="0022500101", market="total", side="over", line=None, stake=2000.0, odds=1.88, origin="manual_unlinked",
          compliance="manual_unlinked", recorded=BASE - timedelta(hours=2), token="{{NOW:-2h}}", source="twsport"),
@@ -76,6 +81,19 @@ def build():
                 "prediction_kind": "seed", "created_at": None, "available_at": None, "pred_margin": None,
                 "pred_total": None, "h1_margin": None, "h1_total": None, "data_quality_flags": ["seed_fixture"]}
 
+    scales = {t: art.bundle["profiles"]["final"]["distributions"][t]["state"]["sigma"] for t in ("margin", "total")}
+
+    def anchor(gid):
+        spread, total = INTL_LINES.get(gid, (None, None))
+        base = {"game_id": gid, "source": "oddsapi", "period": "full_game", "outcome_set": "two_way", "market_status": "open",
+                "fetched_at": AS_OF - timedelta(minutes=20), "last_seen_at": None}
+        quotes = [] if spread is None else [q for i in range(3) for q in (
+            {**base, "id": 9000 + 2 * i, "bookmaker": f"seed-{i}", "market": "spread", "market_type": "spread", "line": spread,
+             "away_line": -spread, "model_threshold": -spread, "home_odds": 1.91, "away_odds": 1.91},
+            {**base, "id": 9001 + 2 * i, "bookmaker": f"seed-{i}", "market": "total", "market_type": "total", "line": total,
+             "model_threshold": total, "over_odds": 1.91, "under_odds": 1.91})]
+        return market_anchor.build_anchor(quotes, AS_OF, scales)
+
     # legacy 注單沒有 betting_day 欄位：與 job.bet_from_row 相同，由比賽開賽時間導出
     bets = [ex.ActualBet(bet_id=b["id"], game_id=GAMES[b["nba"]][0], betting_day=sz.betting_day(GAMES[b["nba"]][1]),
                          market=b["market"], side=b["side"], stake=b["stake"], odds=b["odds"],
@@ -91,7 +109,7 @@ def build():
         now=AS_OF, betting_day=sz.betting_day(GAMES["0022500101"][1]), user_id=0, games=games, odds_rows=odds_rows,
         pred_rows=[], pricing_rows=rows, bets=bets, account=account, ledger=ledger, twsport_source=tw_source,
         paper={}, evidence=evidence, bet_event_watermark=1, candidate_selector=selector,
-        prediction_selector=prediction))
+        prediction_selector=prediction, anchor_selector=anchor))
     return art, res, where
 
 
@@ -167,7 +185,7 @@ def generate() -> str:
     # JSON 內的絕對時間 / 日期 → render-seed token（seed 以「現在」為錨點重新展開）
     day = sz.betting_day(GAMES["0022500101"][1])
     for when, tok in ((BASE - timedelta(hours=3), "{{NOW:-3h}}"), (BASE - timedelta(hours=2), "{{NOW:-2h}}"),
-                      (AS_OF, AS_OF_TOKEN)):
+                      (AS_OF, AS_OF_TOKEN), (AS_OF - timedelta(minutes=20), "{{NOW:-21m}}")):
         body = body.replace(when.isoformat(), tok)
     body = body.replace(f'"{day.isoformat()}"', f'"{DAY_TOKEN}"')
     for gid, start in GAMES.values():

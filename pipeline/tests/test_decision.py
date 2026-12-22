@@ -109,14 +109,25 @@ def bet(bid, gid, stake, *, market="spread", side="home", day=DAY, result="pendi
                         strategy_compliance="manual_unlinked" if origin else None, voided_at=voided_at)
 
 
+def anchor_at(margin, total):
+    return {"version": "market-anchor-v1", "status": "ok", "n_books": {"margin": 3, "total": 3},
+            "center": {"margin": margin, "total": total}, "scale": {"margin": 13.8, "total": 18.7}}
+
+
+def supportive(_gid):
+    """國際盤同樣看好 ML 主與大分，且 ¼ Kelly 都超過 2% → 注碼與只看模型相同（既有 exposure 測試不受影響）。"""
+    return anchor_at(8.0, 235.0)
+
+
 def build(bets=(), *, n_games=4, account=ACCOUNT, ledger=FUNDING, day_snapshot=None, extra_games=(),
-          slate_kw=None, evidence=None, tw_source=TWS_OK, odds_extra=(), pricing_extra=(), now=T, day=DAY):
+          slate_kw=None, evidence=None, tw_source=TWS_OK, odds_extra=(), pricing_extra=(), now=T, day=DAY,
+          anchor=supportive):
     games, odds, preds, pricing = slate(n_games, **(slate_kw or {}))
     games += list(extra_games)
     return board.build_board(board.BoardInputs(
         now=now, betting_day=day, user_id=1, games=games, odds_rows=odds + list(odds_extra), pred_rows=preds,
         pricing_rows=pricing + list(pricing_extra), bets=list(bets), account=account, ledger=list(ledger),
-        day_snapshot=day_snapshot, twsport_source=tw_source, paper={}, evidence=evidence or {"badge": "x"}))
+        day_snapshot=day_snapshot, twsport_source=tw_source, anchor_selector=anchor, paper={}, evidence=evidence or {"badge": "x"}))
 
 
 def tw(res, status=None):
@@ -306,7 +317,7 @@ def test_linked_actual_bet_is_already_recorded_and_no_top_up():
     assert o["decision_status"] == P.ALREADY_RECORDED and o["status_group"] == P.RECORDED
     assert o["user_adjusted_fraction"] == 0.0 and o["max_additional_stake_amount"] is None
     assert o["linked_bet_ids"] == [1] and o["linked_actual_fraction"] == pytest.approx(0.005)
-    assert "below_theoretical_target_no_top_up" in o["reasons"] and "no_top_up:decision-v1" in o["reasons"]
+    assert "below_theoretical_target_no_top_up" in o["reasons"] and f"no_top_up:{P.DECISION_VERSION}" in o["reasons"]
     away = next(x for x in tw(res) if x["market"] == "ml" and x["side"] == "away")
     assert away["decision_status"] == P.ALREADY_RECORDED                      # 同一市場另一邊也不提出新增額度
     total = [x for x in q(res) if x["market"] == "total"]
@@ -338,7 +349,7 @@ def test_international_odds_never_become_taiwan_actionable():
     pr = pricing_for(o, 101, {"home": (0.6, 0.0, 0.4), "away": (0.4, 0.0, 0.6)}, base_id=1)
     res = board.build_board(board.BoardInputs(now=T, betting_day=DAY, user_id=1, games=games, odds_rows=[o],
                                               pred_rows=preds, pricing_rows=pr, account=ACCOUNT, ledger=FUNDING,
-                                              twsport_source=TWS_OK, paper={}))
+                                              twsport_source=TWS_OK, anchor_selector=supportive, paper={}))
     assert not tw(res) and res.snapshot["summary"]["n_qualified"] == 0
     intl = [x for x in res.opportunities if x["scope_kind"] == "international_diagnostic"]
     assert len(intl) == 2 and all(x["status_group"] == P.DIAGNOSTIC and x["evidence_label"] ==
@@ -378,7 +389,7 @@ def test_stale_taiwan_quote_is_blocked_not_actionable():
     pr = pricing_for(o, 101, {"home": (0.6, 0.0, 0.4), "away": (0.4, 0.0, 0.6)}, base_id=1)
     res = board.build_board(board.BoardInputs(now=T, betting_day=DAY, user_id=1, games=games, odds_rows=[o],
                                               pred_rows=preds, pricing_rows=pr, account=ACCOUNT, ledger=FUNDING,
-                                              twsport_source=TWS_OK, paper={}))
+                                              twsport_source=TWS_OK, anchor_selector=supportive, paper={}))
     assert _ml_home(res)["decision_status"] == P.STALE_ODDS and not q(res)
 
 
@@ -407,7 +418,7 @@ def test_no_minimum_ev_threshold_and_ranking_is_display_only():
     pr = pricing_for(o, 101, {"home": (0.5005, 0.0, 0.4995), "away": (0.4995, 0.0, 0.5005)}, base_id=1)
     res = board.build_board(board.BoardInputs(now=T, betting_day=DAY, user_id=1, games=games, odds_rows=[o],
                                               pred_rows=preds, pricing_rows=pr, account=ACCOUNT, ledger=FUNDING,
-                                              twsport_source=TWS_OK, paper={}))
+                                              twsport_source=TWS_OK, anchor_selector=supportive, paper={}))
     tiny = _ml_home(res)
     assert tiny["ev_per_unit"] == pytest.approx(0.001) and tiny["decision_status"] == P.QUALIFIED
     assert 0 < tiny["user_adjusted_fraction"] < 0.001
@@ -415,7 +426,7 @@ def test_no_minimum_ev_threshold_and_ranking_is_display_only():
     games, odds, preds, pricing = slate(4)
     rev = board.build_board(board.BoardInputs(now=T, betting_day=DAY, user_id=1, games=games[::-1],
                                               odds_rows=odds[::-1], pred_rows=preds[::-1], pricing_rows=pricing[::-1],
-                                              account=ACCOUNT, ledger=FUNDING, twsport_source=TWS_OK, paper={},
+                                              account=ACCOUNT, ledger=FUNDING, twsport_source=TWS_OK, anchor_selector=supportive, paper={},
                                               evidence={"badge": "x"}))
     key = lambda r: {o["pricing_snapshot_id"]: (o["user_adjusted_fraction"], o["display_rank"]) for o in r.opportunities}  # noqa: E731
     assert key(a) == key(b) == key(rev) and a.fingerprint == rev.fingerprint
@@ -571,9 +582,99 @@ def test_paper_decision_attached_for_reference_only():
     paper = {1: {"decision_id": 55, "decision_status": "bet", "wagers": [{"market": "ml", "side": "home"}]}}
     res = board.build_board(board.BoardInputs(now=T, betting_day=DAY, user_id=1, games=games, odds_rows=odds,
                                               pred_rows=preds, pricing_rows=pricing, account=ACCOUNT, ledger=FUNDING,
-                                              twsport_source=TWS_OK, paper=paper))
+                                              twsport_source=TWS_OK, anchor_selector=supportive, paper=paper))
     assert _ml_home(res)["paper_decision_id"] == 55 and res.snapshot["games"][0]["paper_decision"]["decision_id"] == 55
     assert [o["user_adjusted_fraction"] for o in q(res)] == [o["user_adjusted_fraction"] for o in q(build(n_games=1))]
+
+
+# ======================= decision-v2：國際盤檢核 ======================= #
+
+UNAVAILABLE_ANCHOR = {"version": "market-anchor-v1", "status": "unavailable", "reason": "not_enough_international_books"}
+
+
+def pick(res, market, side, gid=1):
+    return next(o for o in tw(res) if (o["game_id"], o["market"], o["side"]) == (gid, market, side))
+
+
+def test_anchor_rejects_model_only_edges_and_unverifiable_games():
+    res = build(n_games=2, anchor=lambda g: anchor_at(-8.0, 200.0) if g == 1 else UNAVAILABLE_ANCHOR)
+    assert not q(res)
+    for m, s in (("ml", "home"), ("total", "over")):
+        no, unknown = pick(res, m, s, 1), pick(res, m, s, 2)
+        assert (no["decision_status"], no["status_group"]) == (P.ANCHOR_NOT_SUPPORTED, P.INACTIVE)
+        assert (unknown["decision_status"], unknown["status_group"]) == (P.ANCHOR_UNAVAILABLE, P.BLOCKED)
+        for o in (no, unknown):
+            assert o["user_adjusted_fraction"] == 0.0 and o["max_additional_stake_amount"] is None
+            assert o["suggested_stake_amount"] is None and o["theoretical_final_fraction"] > 0      # 理論值不改寫
+    assert (res.snapshot["summary"]["n_anchor_not_supported"], res.snapshot["summary"]["n_anchor_unavailable"]) == (2, 2)
+    assert res.snapshot["decision_version"] == "decision-v2"
+
+
+def test_anchor_alone_never_creates_an_opportunity():
+    res = build(n_games=1, anchor=lambda _g: anchor_at(-30.0, 100.0))              # 國際盤強烈看好模型不看好的一邊
+    assert pick(res, "ml", "away")["decision_status"] == P.NO_POSITIVE_EV
+    assert pick(res, "total", "under")["decision_status"] == P.NO_POSITIVE_EV
+
+
+def test_zero_and_barely_positive_anchor_ev_use_unrounded_values():
+    # 主勝 2.00：分差中心 0 → 機率恰為 50% → EV 0，不可下；中心略高 → EV > 0 但顯示四捨五入成 0.0
+    zero, tiny = build(n_games=1, anchor=lambda _g: anchor_at(0.0, 235.0)), build(
+        n_games=1, anchor=lambda _g: anchor_at(0.0005, 235.0))
+    assert pick(zero, "ml", "home")["decision_status"] == P.ANCHOR_NOT_SUPPORTED
+    o = pick(tiny, "ml", "home")
+    assert o["decision_status"] == P.QUALIFIED and 0 < o["user_adjusted_fraction"] < 0.0001
+    assert tiny.snapshot["games"][0]["market_anchor"]["checks"][f"{o['odds_snapshot_id']}:home"]["ev"] == 0.0
+
+
+def test_stake_is_the_smaller_of_model_and_anchor_kelly():
+    a = anchor_at(0.5, 235.0)
+    res = build(n_games=1, anchor=lambda _g: a)
+    o = pick(res, "ml", "home")
+    p = board.market_anchor.judge_outcome(a, o)["win"]
+    quarter = 0.25 * (2 * p - 1)                                                  # 賠率 2.00：full Kelly = 2p − 1
+    assert 0 < quarter < 0.02 and o["user_adjusted_fraction"] == pytest.approx(quarter, abs=1e-12)
+    assert "stake_limited_by_anchor" in o["reasons"] and o["single_bet_capped_fraction"] == 0.02
+    assert "single_bet_cap_applied" not in o["reasons"] and "single_bet_cap_applied" in pick(res, "total", "over")["reasons"]
+    check = res.snapshot["games"][0]["market_anchor"]["checks"][f"{o['odds_snapshot_id']}:home"]
+    assert check["stake"] == pytest.approx(quarter, abs=1e-4)
+    assert "stake_limited_by_anchor" not in pick(res, "total", "over")["reasons"]
+
+
+def test_rejected_options_do_not_use_up_capacity():
+    # 4 場都過線時每筆縮到 1%；只剩第 1 場通過 → 同場 4% 縮到 3%，不再被單日上限縮小
+    res = build(anchor=lambda g: supportive(g) if g == 1 else anchor_at(-8.0, 200.0))
+    assert {o["game_id"] for o in q(res)} == {1}
+    assert all(o["user_adjusted_fraction"] == pytest.approx(0.015) and o["day_scale_factor"] == 1.0 for o in q(res))
+
+
+def test_anchor_check_order_recorded_then_data_then_anchor_then_exposure():
+    against = lambda _g: anchor_at(-8.0, 200.0)                                                     # noqa: E731
+    recorded = build([bet(1, 1, 50.0, market="ml", side="home")], n_games=1, anchor=against)
+    assert pick(recorded, "ml", "home")["decision_status"] == P.ALREADY_RECORDED
+    assert recorded.snapshot["actual_exposure"]["day_fraction"] == pytest.approx(0.005)               # 照舊計入
+    full = build([bet(1, 9, 800.0)], extra_games=[game(9)], n_games=1, anchor=against)
+    assert pick(full, "ml", "home")["decision_status"] == P.ANCHOR_NOT_SUPPORTED
+    no_bank = build(account=None, ledger=[], n_games=1, anchor=against)
+    assert pick(no_bank, "ml", "home")["decision_status"] == P.ANCHOR_NOT_SUPPORTED
+    stale = odds_ml(1, 1, 2.0, 1.9, fetched=T - timedelta(hours=3), seen=T - timedelta(hours=2))
+    pr = pricing_for(stale, 101, {"home": (0.6, 0.0, 0.4), "away": (0.4, 0.0, 0.6)}, base_id=1)
+    games, _, preds, _ = slate(1)
+    res = board.build_board(board.BoardInputs(now=T, betting_day=DAY, user_id=1, games=games, odds_rows=[stale],
+                                              pred_rows=preds, pricing_rows=pr, account=ACCOUNT, ledger=FUNDING,
+                                              twsport_source=TWS_OK, anchor_selector=against, paper={}))
+    assert pick(res, "ml", "home")["decision_status"] == P.STALE_ODDS
+
+
+def test_first_half_is_never_actionable():
+    games, odds, preds, pricing = slate(1)
+    h1 = [{**r, "period": "h1", "market": "h1_total", "model_target": "h1_total", "model_threshold": 110.5, "line": 110.5}
+          for r in pricing if r["market"] == "total"]
+    o = [{**r, "period": "h1", "market": "h1_total", "line": 110.5, "model_threshold": 110.5}
+         for r in odds if r["market"] == "total"]
+    res = board.build_board(board.BoardInputs(now=T, betting_day=DAY, user_id=1, games=games, odds_rows=o,
+                                              pred_rows=preds, pricing_rows=h1, account=ACCOUNT, ledger=FUNDING,
+                                              twsport_source=TWS_OK, anchor_selector=supportive, paper={}))
+    assert pick(res, "h1_total", "over")["decision_status"] == P.ANCHOR_UNAVAILABLE and not q(res)
 
 
 # ======================= policy / no TS math ======================= #

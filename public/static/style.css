@@ -2,7 +2,7 @@
 
 /*
  * 數據報風格 token（docs/redesign/SPEC.md §2）。
- * 紅色（--red）只代表「過線」：實心是過線，外框是賠率過舊的過線（docs/redesign/phase-8/SPEC.md §8.1）。
+ * 紅色（--red）只代表決策中心「可下」：模型過線且國際盤也支持（decision-v2，docs/redesign/SPEC.md §2）。模型過線本身用墨色與字重。
  * 過期、錯誤、受阻用警示標籤 .p-alert（--alert 底、--on-alert 字），標籤裡一定要有文字。
  * 損益正負不用紅綠色，只用正負號與字重。顏色與字型一律引用這裡的變數，頁面與 JS 不寫色碼。
  * 夜間 token 有兩段（跟著裝置、手動選夜間），值必須相同；npm run test:ui 會比對。
@@ -14,7 +14,7 @@
   --muted: #515B5F;  /* 次要文字、連結滑過 */
   --line: #C2CACA;  /* 細線 */
   --selected: #DFE5E4;  /* 選取列、滑過 */
-  --red: #C4251B;  /* 過線，不作其他用途 */
+  --red: #C4251B;  /* 決策中心可下的選項，不作其他用途 */
   --score-dim: #7B868A;  /* 勝率較低一方的大比分，只用在 24px 以上 */
   --bar-dim: #A9B3B5;  /* 勝率條的另一邊 */
   --bar-weak: #8B9699;  /* 把握不足 65% 的長條 */
@@ -346,7 +346,8 @@ body.theme-paper {
 .x-table .x-pick { font-size: 15px; }
 .x-table tr.is-cross th { font-weight: 700; }
 .x-table tr.is-cross .x-pick { font-weight: 900; }
-.x-table tr.is-cross .t-model { color: var(--red); font-weight: 700; }
+.x-table tr.is-cross .t-model { font-weight: 700; }
+.x-table tr.is-go .t-model { color: var(--red); }
 .x-chart { position: relative; display: block; height: 24px; min-width: 120px; }
 .x-chart > span { position: absolute; display: block; }
 .x-axis { left: 0; right: 0; top: 11px; height: 2px; background: var(--line); }
@@ -356,22 +357,24 @@ body.theme-paper {
   top: 5px; width: 14px; height: 14px; margin-left: -7px; box-sizing: border-box; border-radius: 50%;
   background: var(--paper); border: 3px solid var(--field-line);
 }
-.x-chart.is-cross .x-seg { top: 8px; height: 8px; background: var(--red); }
-.x-chart.is-cross .x-dot { background: var(--red); border-color: var(--red); }
+.x-chart.is-cross .x-seg { top: 8px; height: 8px; background: var(--ink); }
+.x-chart.is-cross .x-dot { background: var(--ink); border-color: var(--ink); }
+.x-chart.is-go .x-seg { background: var(--red); }
+.x-chart.is-go .x-dot { background: var(--red); border-color: var(--red); }
 .x-push { font-size: 13px; color: var(--muted); white-space: normal; }
 .x-tag {
-  display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 8px; background: var(--red); color: var(--on-red);
-  font-family: var(--font-num); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums;
+  display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 8px; color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink); font-family: var(--font-num); font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums;
 }
-/* 賠率過舊：紅色外框，裡面再放黑底的「賠率過舊」警示標籤 */
-.x-tag-stale { align-items: center; padding: 4px 4px 4px 8px; background: transparent; color: var(--red); box-shadow: inset 0 0 0 2px var(--red); line-height: 1.2; }
+.x-tag.is-go { background: var(--red); color: var(--on-red); box-shadow: none; }
+/* 賠率過舊：外框裡再放「賠率過舊」警示標籤 */
+.x-tag-stale { align-items: center; padding: 4px 4px 4px 8px; line-height: 1.2; }
 .x-ev { font-family: var(--font-num); font-size: 20px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
 .x-pill {
-  display: inline-block; padding: 3px 9px; background: var(--red); color: var(--on-red); font-size: 14px; font-weight: 700;
+  display: inline-block; padding: 3px 9px; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); font-size: 14px; font-weight: 700;
   white-space: nowrap;
 }
 .x-pill .p-num { font-size: 18px; }
-.x-pill-stale { background: transparent; color: var(--red); box-shadow: inset 0 0 0 2px var(--red); }
 
 /* 首頁與單場頁的比較表（NBA.crossTable）：寬版七欄；容器 600px 以下只留 選項、模型、期望值，不必左右滑 */
 .x-cmp .x-opt, .x-cmp .x-sub, .x-cmp .x-narrow-only { display: none; }
@@ -551,7 +554,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .x-legend > span { display: inline-flex; align-items: center; gap: 8px; }
 .x-legend-tick { display: inline-block; width: 3px; height: 18px; background: var(--ink); }
 .x-legend-dot { display: inline-block; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 3px solid var(--field-line); }
-.x-legend-dot.is-cross { background: var(--red); border-color: var(--red); }
+.x-legend-dot.is-cross { background: var(--ink); border-color: var(--ink); }
 /* 比較表窄版不畫過線圖，圖例一起隱藏（要寫在 .x-legend 之後才蓋得過） */
 @container (max-width: 600px) {
   .x-legend { display: none; }
@@ -632,7 +635,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gd-halves td.t-num { font-size: 22px; font-weight: 500; }
 .gd-halves td.t-num.is-strong { font-weight: 700; }
 .gd-halves th.is-strong { font-weight: 700; }
-.gd-halves td.t-num.p-red { color: var(--red); }
+.gd-halves td.t-num.is-cross { font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
 .gd-notes { margin: 0; padding-left: 1.1em; list-style: disc; font-size: 15px; line-height: 1.75; }
 
 .gd-forms { display: flex; flex-wrap: wrap; gap: 32px 64px; }

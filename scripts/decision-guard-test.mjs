@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createSessionToken } from '../src/lib/auth.ts'
 import routes from '../src/routes/decision.ts'
 import { attachSizing } from '../src/lib/sizing.ts'
-import { anchorOf } from '../src/lib/decision.ts'
+import { anchorOf, evaluateBet, STATUS_TEXT } from '../src/lib/decision.ts'
 import { renderSeed } from './render-seed.mjs'
 
 let passed = 0
@@ -243,11 +243,22 @@ await test('sizing summary uses the latest exposure from Postgres dates and D1 s
 await test('market anchor check is mapped by quote and side and never invented', () => {
   const a = { status: 'ok', n_books: { margin: 7, total: 8 }, checks: { '10:home': { prob: 0.4, ev: -0.2 } } }
   const at = (anchor, odds_snapshot_id, side, period = 'full_game') => anchorOf(anchor, { odds_snapshot_id, side, period })
-  assert.deepEqual(at(a, 10, 'home'), { status: 'ok', reason: null, prob: 0.4, ev: -0.2, n_books: 7 })
+  assert.deepEqual(at(a, 10, 'home'), { status: 'ok', reason: null, prob: 0.4, ev: -0.2, stake: null, n_books: 7 })
   assert.equal(at(a, 10, 'away').ev, null); assert.equal(at(a, 11, 'home').status, 'unavailable')
   assert.equal(at(a, 10, 'home', 'h1').reason, 'h1_not_supported')
   assert.equal(at({ status: 'unavailable', reason: 'not_enough_international_books' }, 10, 'home').reason, 'not_enough_international_books')
   assert.equal(at(null, 10, 'home'), null); assert.equal(at(undefined, 10, 'home', 'h1'), null)
+})
+
+await test('options the international check rejects can never be recorded as compliant', () => {
+  const check = decision_status => evaluateBet({ stake: 10, hasAccount: true, gameId: 1, requestedOpportunity: true, placedAfterTipoff: false,
+    riskState: { capacity_valid: true }, linked: { decision_status, max_additional_stake_amount: decision_status === 'qualified' ? 50 : null },
+    snapshot: { actual_exposure: { max_bet_amount: 100, remaining_day_amount: 100 }, games: [{ game_id: 1, remaining_game_amount: 100 }] } })
+  assert.equal(check('qualified').compliance, 'compliant')
+  for (const st of ['anchor_not_supported', 'anchor_unavailable']) {
+    assert.equal(check(st).compliance, 'outside_model'); assert.equal(check(st).requires_confirmation, true)
+    assert.ok(check(st).checks.includes(`opportunity_not_qualified:${st}`)); assert.ok(STATUS_TEXT[st])
+  }
 })
 
 console.log(`\n${passed} passed`)

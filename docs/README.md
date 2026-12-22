@@ -25,6 +25,8 @@
 | [phase-d5-fixes-2026-10-15.md](phase-d5-fixes-2026-10-15.md) | P1/P2 本機修正與回歸驗證，部署與真實賽事流程仍待完成 |
 | [paper-evening-2026-12-22.md](paper-evening-2026-12-22.md) | 前一晚決策的 paper 版本 `execution-v2-evening`：規則、依據與驗證 |
 | [market-anchor-design-2026-12-22.md](market-anchor-design-2026-12-22.md) | 國際盤定錨 `market-anchor-v1`：凍結規則、前瞻報告與決策中心「國際盤檢核」 |
+| [decision-v2-design-2026-12-22.md](decision-v2-design-2026-12-22.md) | 決策中心 `decision-v2`：國際盤也支持才可下、注碼取較小者；規則、驗證與回滾 |
+| [player-impact-2026-12-22.md](player-impact-2026-12-22.md) | 球員實力特徵 `player-impact-v1`：事前規則與離線評測，尚未用於正式預測 |
 | [ui-status-fixes-2026-10-28.md](ui-status-fixes-2026-10-28.md) | 傷病長姓名排版、六筆狀態提示診斷與分類修正、免 HAR 匯入可行性評估 |
 | [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md) | 傷病原因混入相鄰球員：原因、修正、影響範圍與既有資料更正清單 |
 | [../AGENTS.md](../AGENTS.md) | 跨模型共用的專案工作規則 |

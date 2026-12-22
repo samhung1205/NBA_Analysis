@@ -13,9 +13,10 @@ import pytest
 
 from core.decision import job as dj
 from core.decision import policy as P
+from core.odds.canonical import FULL_GAME, OPEN, SPREAD, TOTAL, make_snapshot
 from core.pricing.job import pricing_job
 from core.sizing import job as sizing
-from test_pricing_artifact import TIP, game, league, setup  # noqa: F401
+from test_pricing_artifact import TIP, game, league, setup, write_odds  # noqa: F401
 from test_sizing_db import prepare
 
 T1 = TIP - timedelta(hours=10)
@@ -212,10 +213,17 @@ def test_repeated_request_id_is_not_duplicated(db, game):
 
 # ======================= materialization end-to-end ======================= #
 
-def _ready(db, game, setup):
+def _ready(db, game, setup, *, anchor_shift=0.0):
+    """anchor_shift：3 家國際盤的主隊分差比模型低幾分（0 = 與模型同向，decision-v2 檢核會通過）。"""
     prepare(db, game, setup, T1)
-    assert pricing_job(NOW, root=setup["root"], db=db).rows_inserted == 6
-    assert sizing.sizing_job(NOW, db=db).rows_inserted == 6
+    line = round(setup["gp"].pred_margin - anchor_shift)
+    for book in ("fanduel", "betmgm", "pinnacle"):
+        for kw in ({"market_type": SPREAD, "home_line": -float(line), "prices": {"home": 1.91, "away": 1.91}},
+                   {"market_type": TOTAL, "total_line": 221.5, "prices": {"over": 1.91, "under": 1.91}}):
+            write_odds(db, game, make_snapshot(source="oddsapi", bookmaker=book, source_event_id="X", period=FULL_GAME,
+                                               status=OPEN, **kw), T1)
+    assert pricing_job(NOW, root=setup["root"], db=db).rows_inserted == 18
+    assert sizing.sizing_job(NOW, db=db).rows_inserted == 18
 
 
 def test_decision_job_materializes_freezes_day_start_and_is_idempotent(db, game, setup):
@@ -249,6 +257,18 @@ def test_decision_job_materializes_freezes_day_start_and_is_idempotent(db, game,
     with pytest.raises(psycopg.errors.RaiseException):
         with db.cursor() as cur:
             cur.execute("UPDATE bankroll_day_snapshots SET day_start_bankroll = 1")
+
+
+def test_international_market_rejects_opportunity_end_to_end(db, game, setup):
+    _ready(db, game, setup, anchor_shift=25)                       # 國際盤分差比模型低 25 分 → 主勝不被支持
+    uid = user(db)
+    account(db, uid)
+    run(db, uid=uid)
+    [s] = [x for x in snapshots(db, uid) if x["betting_day"].isoformat() == "2026-10-22"]
+    o = next(x for x in opps(db, s["id"]) if x["scope_kind"] == "taiwan_primary" and x["market"] == "ml" and x["side"] == "home")
+    assert o["ev_per_unit"] > 0 and (o["decision_status"], o["status_group"]) == (P.ANCHOR_NOT_SUPPORTED, P.INACTIVE)
+    assert o["user_adjusted_fraction"] == 0.0 and o["max_additional_stake_amount"] is None
+    assert s["summary"]["n_anchor_not_supported"] >= 1
 
 
 def test_recorded_bet_creates_new_snapshot_already_recorded_and_fills_basis(db, game, setup):

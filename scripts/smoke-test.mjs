@@ -422,6 +422,11 @@ ok('  有 qualified 台彩機會，capacity_valid 且建議金額 ≤ 最大新�
 ok('  新增額度合計 ≤ 當日剩餘（Python 物化值）', qual.reduce((a, o) => a + o.user_adjusted_fraction, 0) <= X.remaining_day_fraction + 1e-12)
 ok('  每場新增額度 ≤ 同場剩餘', (B.games || []).every((g) => g.taiwan.filter((o) => o.decision_status === 'qualified')
   .reduce((a, o) => a + o.user_adjusted_fraction, 0) <= (g.remaining_game_fraction ?? 0.03) + 1e-12))
+const rejected = allTw.filter((o) => o.decision_status === 'anchor_not_supported')
+const unchecked = allTw.filter((o) => o.decision_status === 'anchor_unavailable')
+ok('  decision-v2：可下的選項國際盤 EV 都 > 0；不支持 / 無法檢核（含上半場）額度 0', B.decision_version === 'decision-v2' &&
+  qual.every((o) => o.market_anchor?.ev > 0 && o.market_anchor?.stake > 0) && rejected.length > 0 && unchecked.some((o) => o.period === 'h1') &&
+  [...rejected, ...unchecked].every((o) => o.ev_per_unit > 0 && o.user_adjusted_fraction === 0 && o.capacity_valid === false && o.max_additional_stake_amount == null))
 const recorded = allTw.filter((o) => o.decision_status === 'already_recorded')
 ok('  已實際下注的市場 → already_recorded、新增額度 0（不 top-up）', recorded.length > 0 &&
   recorded.every((o) => o.user_adjusted_fraction === 0 && o.status_group === 'recorded' && o.capacity_valid === false))
@@ -453,6 +458,9 @@ ok('  確認但未填原因 → 400', (await post('/api/bets', { decision_opport
   confirm_override: true })).status === 400)
 const dup = await post('/api/bets', { decision_opportunity_id: recorded[0].id, odds: recorded[0].decimal_odds, stake: 10 })
 ok('已記錄的機會 → 409（already_recorded_no_top_up）', dup.status === 409 && dup.body?.checks?.includes('already_recorded_no_top_up'))
+const vetoed = await post('/api/bets', { decision_opportunity_id: rejected[0].id, odds: rejected[0].decimal_odds, stake: 10 })
+ok('國際盤不支持的選項 → 409，確認後只能記成 outside_model', vetoed.status === 409 &&
+  vetoed.body?.checks?.includes('opportunity_not_qualified:anchor_not_supported') && vetoed.body?.compliance_if_confirmed === 'outside_model', JSON.stringify(vetoed.body))
 const intlTry = await post('/api/bets', { decision_opportunity_id: allIntl[0].id, odds: 2, stake: 10 })
 ok('國際盤 diagnostic 不可當平台機會記錄 → 400', intlTry.status === 400)
 

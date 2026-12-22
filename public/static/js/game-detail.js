@@ -2,7 +2,7 @@
  * 單場對戰（docs/redesign/SPEC.md §6）
  * ------------------------------------------------------------
  * 只讀 GET /api/games/:id；盤口變動圖在打開「完整資料」時才讀 /api/odds/:id。
- * 勝率、過線、結論句用 common.js 的共用函式；機率、EV、Kelly、注碼全是 Python 物化的值，這裡只排版。
+ * 勝率、模型過線、結論句用 common.js 的共用函式；機率、EV、Kelly、注碼全是 Python 物化的值，這裡只排版。
  */
 
 (function () {
@@ -41,8 +41,8 @@
 
   function headline(g) {
     const h = NBA.matchupHeadline(g);
-    const rest = h.pre || h.red || h.post
-      ? `，<br>${esc(h.pre)}${h.red ? `<span class="p-red">${esc(h.red)}</span>` : ''}${esc(h.post)}`
+    const rest = h.pre || h.mark || h.post
+      ? `，<br>${esc(h.pre)}${esc(h.mark)}${esc(h.post)}`
       : '';
     return `<h1 class="p-h1 gd-h1">${esc(h.line1)}${rest}</h1>`;
   }
@@ -96,7 +96,7 @@
       const vig = ml.market_overround != null ? `台彩抽水約 ${pct(ml.market_overround, 0)}，所以` : '';
       parts.push(`${vig}模型看好${sideName(g, fav.side)} ${pct(o.model_prob)}，仍低於賠率 ${NBA.odds(o.decimal_odds)} 需要的 ${pct(o.raw_implied_prob)}。`);
     }
-    parts.push('每種玩法只列期望值較高的一邊。過線不是下注建議，能不能下、能下多少只看');
+    parts.push('每種玩法只列期望值較高的一邊。模型過線不是下注建議，能不能下、能下多少只看');
     const day = NBA.twOutcomes(g).map(({ outcome }) => outcome.sizing?.betting_day).find(Boolean) || tpeParts(g.date_utc).date;
     return `${esc(parts.join(''))}<a href="/decision?date=${encodeURIComponent(day)}">決策中心</a>。`;
   }
@@ -105,17 +105,17 @@
     const books = NBA.intlBooks(g);
     let body;
     if (NBA.hasTwPricing(g)) body = NBA.crossTable(g, { includeH1Ml: true });
-    else if (g.status !== 'scheduled') body = '<p class="p-body">比賽開始後，不再比較台彩過線選項。完整定價留在頁尾的「完整資料」。</p>';
+    else if (g.status !== 'scheduled') body = '<p class="p-body">比賽開始後，不再跟台彩賠率比較。完整定價留在頁尾的「完整資料」。</p>';
     else if (Object.values(g.odds?.twsport || {}).some(Boolean)) body = '<p class="p-body">台彩已開盤，但定價還沒算完（排程每 5 分鐘一次）。</p>';
     else body = '<p class="p-body">台彩還沒開盤。開盤並完成定價後，這裡會列出 6 種玩法跟模型的比較。這場沒有台彩盤口，也不會用國際盤代替。</p>';
     const intlBtn = books.length
       ? `<button type="button" class="p-btn" id="gd-intl-toggle" aria-expanded="false" aria-controls="gd-intl">對照 ${books.length} 家國際盤</button>`
       : '';
     return `<section class="p-section gd-sec" aria-labelledby="gd-odds-h">
-      <div class="gd-sec-head"><h2 class="p-h2" id="gd-odds-h">跟台彩比，哪個選項過線</h2>${NBA.hasTwPricing(g) ? NBA.crossLegend() : ''}</div>
+      <div class="gd-sec-head"><h2 class="p-h2" id="gd-odds-h">跟台彩比，模型在哪個選項過線</h2>${NBA.hasTwPricing(g) ? NBA.crossLegend() : ''}</div>
       ${body}
       <div class="gd-odds-foot">
-        <p class="p-note">${NBA.hasTwPricing(g) ? oddsNote(g) : '過線不是下注建議，能不能下、能下多少只看<a href="/decision">決策中心</a>。'}</p>
+        <p class="p-note">${NBA.hasTwPricing(g) ? oddsNote(g) : '模型過線不是下注建議，能不能下、能下多少只看<a href="/decision">決策中心</a>。'}</p>
         ${intlBtn}
       </div>
       ${books.length ? `<div id="gd-intl" class="gd-intl" hidden>${intlTable(g, books)}</div>` : ''}
@@ -137,7 +137,7 @@
         <td class="t-num">${pct(o.fair_no_vig_prob)}</td>
         <td class="t-num">${pct(o.model_prob)}</td>
       </tr>`)).join('');
-    return `<p class="p-note gd-intl-note"><strong>僅供診斷。</strong>國際盤不是台彩，不能在台彩下注，也不能當成台彩的證據；這裡不標過線。共 ${books.length} 家：${esc(books.join('、'))}。</p>
+    return `<p class="p-note gd-intl-note"><strong>僅供診斷。</strong>國際盤不是台彩，不能在台彩下注，也不能當成台彩的證據；只用來檢核台彩選項。共 ${books.length} 家：${esc(books.join('、'))}。</p>
       <div class="p-scroll"><table class="p-table gd-table">
         <caption class="sr-only">國際盤去水機率與模型機率（僅供診斷）</caption>
         <thead><tr><th scope="col">莊家</th><th scope="col">玩法</th><th scope="col">選項</th><th scope="col" class="t-num">賠率</th><th scope="col" class="t-num">去水後機率</th><th scope="col" class="t-num">模型</th></tr></thead>
@@ -189,8 +189,8 @@
     const hv = NBA.halvesVsLines(g);
     const sum = (a, b) => (a == null || b == null ? null : Number(a) + Number(b));
     const sc = NBA.predictedScore(g);
-    const num = (v, { red = false, strong = false } = {}) => `<td class="t-num${red ? ' p-red' : ''}${strong ? ' is-strong' : ''}">${fixed1(v)}</td>`;
-    const lineCell = (v, red) => `<td class="t-num${red ? ' p-red' : ''}">${v == null ? '—' : esc(NBA.lineText(v))}</td>`;
+    const num = (v, { cross = false, strong = false } = {}) => `<td class="t-num${cross ? ' is-cross' : ''}${strong ? ' is-strong' : ''}">${fixed1(v)}</td>`;
+    const lineCell = (v, cross) => `<td class="t-num${cross ? ' is-cross' : ''}">${v == null ? '—' : esc(NBA.lineText(v))}</td>`;
     const hasLines = hv.h1.line != null || hv.full.line != null;
     return `<div class="gd-block">
       <h2 class="gd-h3">${esc(hv.heading)}</h2>
@@ -200,10 +200,10 @@
         <tbody>
           <tr><th scope="row" class="is-strong">${esc(sideName(g, 'away'))}</th>${num(p.half1?.away, { strong: true })}${num(p.half2?.away, { strong: true })}${num(sc?.away, { strong: true })}</tr>
           <tr><th scope="row" class="is-strong">${esc(sideName(g, 'home'))}</th>${num(p.half1?.home, { strong: true })}${num(p.half2?.home, { strong: true })}${num(sc?.home, { strong: true })}</tr>
-          <tr><th scope="row">預測總分</th>${num(hv.h1.pred, { red: hv.h1.cross })}${num(sum(p.half2?.home, p.half2?.away))}${num(hv.full.pred, { red: hv.full.cross })}</tr>
+          <tr><th scope="row">預測總分</th>${num(hv.h1.pred, { cross: hv.h1.cross })}${num(sum(p.half2?.home, p.half2?.away))}${num(hv.full.pred, { cross: hv.full.cross })}</tr>
           ${hasLines ? `<tr><th scope="row">台彩大小分</th>${lineCell(hv.h1.line, hv.h1.cross)}<td class="t-num">—</td>${lineCell(hv.full.line, hv.full.cross)}</tr>` : ''}
         </tbody></table></div>
-      ${hv.text ? `<p class="p-note">${esc(hv.text)}${hv.h1.cross || hv.full.cross ? '紅字是有過線選項的盤。' : ''}</p>` : ''}
+      ${hv.text ? `<p class="p-note">${esc(hv.text)}${hv.h1.cross || hv.full.cross ? '粗體底線是模型過線的盤。' : ''}</p>` : ''}
     </div>`;
   }
 

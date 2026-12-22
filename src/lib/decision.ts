@@ -13,7 +13,7 @@
  */
 import { dbTimeMs } from './time'
 
-export const DECISION_VERSION = 'decision-v1'
+export const DECISION_VERSION = 'decision-v2'
 export const MATERIALIZATION_STALE_MS = 10 * 60 * 1000
 
 export const STATUS_TEXT: Record<string, { zh: string; en: string }> = {
@@ -28,6 +28,8 @@ export const STATUS_TEXT: Record<string, { zh: string; en: string }> = {
   actual_exposure_over_limit: { zh: '實際 exposure 超過 risk-v1', en: 'Actual exposure over limit' },
   bankroll_unavailable: { zh: '尚未設定 / 無法凍結 bankroll', en: 'Bankroll unavailable' },
   data_incomplete: { zh: '資料不完整', en: 'Data incomplete' },
+  anchor_not_supported: { zh: '國際盤不支持', en: 'Not supported by international market' },
+  anchor_unavailable: { zh: '國際盤無法檢核', en: 'International check unavailable' },
 }
 
 export const GROUP_TEXT: Record<string, { zh: string; en: string }> = {
@@ -117,12 +119,13 @@ export function shapeOpportunity(r: any) {
 }
 
 /**
- * 國際盤檢核（market-anchor-v1）：把 Python 物化在 games[].market_anchor 的結果對到台彩 outcome（只對照，不計算、不影響額度）。
+ * 國際盤檢核（market-anchor-v1）：把 Python 物化在 games[].market_anchor 的結果對到台彩 outcome（只對照，不計算）。
+ * decision-v2 起國際盤可以否決選項；能不能下看 decision_status，不看這裡四捨五入後的 ev。
  * 舊 snapshot 沒有這個欄位 → null；全場以外的玩法 → 無法檢核。
  */
 export function anchorOf(anchor: any, o: { odds_snapshot_id: number | null; side: any; period: any }) {
   if (!anchor) return null
-  if (o.period !== 'full_game') return { status: 'unavailable', reason: 'h1_not_supported', prob: null, ev: null, n_books: null }
+  if (o.period !== 'full_game') return { status: 'unavailable', reason: 'h1_not_supported', prob: null, ev: null, stake: null, n_books: null }
   const hit = anchor.status === 'ok' ? anchor.checks?.[`${o.odds_snapshot_id}:${o.side}`] : null
   const books = Object.values(anchor.n_books ?? {}).map(Number)
   return {
@@ -130,6 +133,7 @@ export function anchorOf(anchor: any, o: { odds_snapshot_id: number | null; side
     reason: hit ? null : anchor.reason ?? 'outcome_not_checked',
     prob: num(hit?.prob),
     ev: num(hit?.ev),
+    stake: num(hit?.stake),
     n_books: books.length ? Math.min(...books) : null,
   }
 }

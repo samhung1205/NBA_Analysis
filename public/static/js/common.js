@@ -126,6 +126,7 @@ const NBA = {
     qualified: '可操作', already_recorded: '已記錄過', no_positive_ev: '無正 EV', stale_odds: '盤口過舊',
     no_prediction: '尚無可用預測', no_odds: '沒有台彩盤口', unsupported: '不支援的玩法', risk_cap_reached: '額度已用完',
     actual_exposure_over_limit: '實際下注已超過上限', bankroll_unavailable: '尚未設定策略資金', data_incomplete: '資料不完整',
+    anchor_not_supported: '國際盤不支持', anchor_unavailable: '國際盤無法檢核',
   },
   DATA_QUALITY_TEXT: {
     injury_player_no_history: '{隊}有傷兵缺少歷史資料，傷病影響可能估不準',
@@ -161,7 +162,7 @@ const NBA = {
       game_capacity_scaled_with_actual_exposure: '同場額度已依實際下注縮小', daily_capacity_scaled_with_actual_exposure: '當日額度已依實際下注縮小',
       market_overround: '盤口抽水異常', seed_fixture: '測試資料',
       ev_not_positive: '期望值不為正', game_exposure_scaled: '同場合計超過上限，已等比例縮小', daily_exposure_scaled: '單日合計超過上限，已等比例縮小',
-      single_bet_cap_applied: '已套用單筆上限', portfolio_incomplete: '同場或同日的選項不完整',
+      single_bet_cap_applied: '已套用單筆上限', stake_limited_by_anchor: '國際盤算出的注碼比模型小，採用較小的', portfolio_incomplete: '同場或同日的選項不完整',
       linked_actual_bet: '已連結你記錄的實際下注', over_theoretical_target: '實際下注已超過理論目標',
     };
     if (head === 'no_top_up') return '這個選項已記錄過下注，不再補單';
@@ -185,7 +186,7 @@ const NBA = {
       game_not_in_decision_board: '這場比賽不在目前的決策板',
       game_capacity_unavailable: '這場比賽的同場額度無法取得',
       opportunity_not_in_current_board: '這個機會已不在目前的決策板（可能已重新物化）',
-      already_recorded_no_top_up: '這個機會已記錄過下注；decision-v1 不補單',
+      already_recorded_no_top_up: '這個機會已記錄過下注，不再補單',
       above_decision_v1_proposed_capacity: `${you}高於建議新增額度 ${this.money(L.max_additional_stake_amount, cur)}`,
       placed_after_tipoff: '下注時間在開賽之後',
       correction_not_revalidated: '更正後的金額 / 賠率尚未重新驗證額度',
@@ -388,7 +389,7 @@ const NBA = {
     if (Number(p) >= this.PROB_LEAN) return 'lean';
     return 'even';
   },
-  /** 過線只看 ev_per_unit > 0（不看 edge_vs_fair，也不在前端重算） */
+  /** 模型過線只看 ev_per_unit > 0（不看 edge_vs_fair，也不在前端重算） */
   isCrossing(o) {
     const ev = o?.ev_per_unit;
     return ev !== null && ev !== undefined && Number.isFinite(Number(ev)) && Number(ev) > 0;
@@ -397,7 +398,7 @@ const NBA = {
   hasTwPricing(game) {
     return game?.status === 'scheduled' && this.twOutcomes(game).length > 0;
   },
-  /** 有過線：未開賽且任一台彩 outcome ev_per_unit > 0 */
+  /** 有模型過線：未開賽且任一台彩 outcome ev_per_unit > 0 */
   gameHasCrossing(game) {
     return this.hasTwPricing(game) && this.twOutcomes(game).some(({ outcome }) => this.isCrossing(outcome));
   },
@@ -438,7 +439,7 @@ const NBA = {
       return y - x;
     });
   },
-  /** 過線標籤狀態：cross（紅色實心）/ stale（紅色外框加「賠率過舊」警示標籤）/ none */
+  /** 模型過線標籤狀態：cross / stale（加「賠率過舊」警示標籤）/ none。紅色只留給決策中心可下的選項（actionable） */
   crossState(o, stale = false) {
     if (!this.isCrossing(o)) return 'none';
     return stale ? 'stale' : 'cross';
@@ -448,16 +449,17 @@ const NBA = {
     return o?.sizing?.qualification_status === 'stale_quote';
   },
   /** 期望值標籤（SPEC §5.6 標籤狀態） */
-  crossTag(o, { stale = false } = {}) {
+  crossTag(o, { stale = false, actionable = false } = {}) {
     const ev = this.signedPct(o?.ev_per_unit);
+    if (actionable) return `<span class="x-tag is-go">${ev}</span>`;
     const st = this.crossState(o, stale);
     if (st === 'cross') return `<span class="x-tag">${ev}</span>`;
     if (st === 'stale') return `<span class="x-tag x-tag-stale">${ev}${this.alertTag('賠率過舊')}</span>`;
     return `<span class="x-ev">${ev}</span>`;
   },
   /**
-   * 國際盤檢核（Python 物化；只提醒，不影響額度）。只有模型過線的選項才下「支持／不支持」的結論。
-   * 回傳 null = 舊資料沒有檢核。
+   * 國際盤檢核（Python 物化）。只有模型過線的選項才下「支持／不支持」的結論；
+   * decision_status 已有結論時以它為準（這裡的 ev 是四捨五入後的值）。回傳 null = 舊資料沒有檢核。
    */
   anchorCheck(o) {
     const a = o?.market_anchor;
@@ -467,8 +469,10 @@ const NBA = {
       return { state: 'unavailable', label: '無法檢核', ev: null, why };
     }
     if (!this.isCrossing(o)) return { state: 'none', label: '', ev: a.ev, books: a.n_books };
-    return a.ev > 0
-      ? { state: 'supported', label: '國際盤也支持', ev: a.ev, books: a.n_books }
+    const st = o.decision_status;
+    const ok = st === 'anchor_not_supported' ? false : a.ev > 0 || (st === 'qualified' && a.stake != null);
+    return ok
+      ? { state: 'supported', label: '國際盤也支持', ev: a.ev, stake: a.stake ?? null, books: a.n_books }
       : { state: 'unsupported', label: '國際盤不支持', ev: a.ev, books: a.n_books };
   },
   /**
@@ -476,7 +480,7 @@ const NBA = {
    * push_prob > 0 時損益兩平不等於 raw_implied_prob，不畫圖。
    */
   CROSS_AXIS: [0.45, 0.75],
-  crossChart(o) {
+  crossChart(o, { actionable = false } = {}) {
     if (!o) return '';
     if (Number(o.push_prob) > 0) return `<span class="x-push">整數盤，退款機率 ${this.pct(Number(o.push_prob))}</span>`;
     const be = Number(o.raw_implied_prob);
@@ -486,8 +490,8 @@ const NBA = {
     const pos = (v) => Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100));
     const b = pos(be); const m = pos(mp);
     const cross = this.isCrossing(o);
-    const label = `損益兩平 ${this.pct(be)}，模型 ${this.pct(mp)}，${cross ? '已過線' : '沒有過線'}`;
-    return `<span class="x-chart${cross ? ' is-cross' : ''}" role="img" aria-label="${label}">`
+    const label = `損益兩平 ${this.pct(be)}，模型 ${this.pct(mp)}，${cross ? '模型過線' : '模型沒有過線'}`;
+    return `<span class="x-chart${cross ? ' is-cross' : ''}${actionable ? ' is-go' : ''}" role="img" aria-label="${label}">`
       + '<span class="x-axis"></span>'
       + `<span class="x-seg" style="left:${Math.min(b, m).toFixed(1)}%;width:${Math.abs(m - b).toFixed(1)}%"></span>`
       + `<span class="x-tick" style="left:${b.toFixed(1)}%"></span>`
@@ -540,10 +544,10 @@ const NBA = {
     const even = this.confidenceCategory(fav.prob) === 'even';
     const crossing = this.marketRows(game, { includeH1Ml: true }).filter((r) => this.isCrossing(r.outcome));
     if (crossing.length) {
-      const which = `過線的是${crossing[0].option}${crossing.length > 1 ? ` 等 ${crossing.length} 個` : ''}。`;
+      const which = `模型過線的是${crossing[0].option}${crossing.length > 1 ? ` 等 ${crossing.length} 個` : ''}。`;
       return even ? `幾乎五五波，${which}` : `模型看好${team}，${which}`;
     }
-    return even ? '幾乎五五波，台彩賠率下沒有過線選項。' : `模型看好${team}，但台彩賠率下沒有過線選項。`;
+    return even ? '幾乎五五波，台彩賠率下沒有模型過線的選項。' : `模型看好${team}，但台彩賠率下沒有模型過線的選項。`;
   },
   /**
    * 首頁大標（SPEC §5.2）。計數範圍：未開賽場次中，台彩且已定價的所有 outcome。
@@ -563,8 +567,8 @@ const NBA = {
         ? { kind: 'not_priced', text: `${dayWord} ${list.length} 場，台彩盤口還沒定價`, n, m }
         : { kind: 'no_odds', text: `${dayWord} ${list.length} 場，台彩還沒開盤`, n, m };
     }
-    if (m) return { kind: 'crossing', text: `${dayWord} ${n} 個選項，只有 ${m} 個過線`, n, m };
-    return { kind: 'no_crossing', text: `${dayWord} ${n} 個選項，沒有一個過線`, n, m };
+    if (m) return { kind: 'crossing', text: `${dayWord} ${n} 個選項，${m} 個模型過線`, n, m };
+    return { kind: 'no_crossing', text: `${dayWord} ${n} 個選項，模型都沒有過線`, n, m };
   },
   /** 比較表窄版第三行：賠率 1.75，損益兩平 57.1%（整數盤改寫退款機率） */
   crossSubLine(o) {
@@ -602,7 +606,7 @@ const NBA = {
   /** 過線圖圖例 */
   crossLegend() {
     return `<div class="x-legend" aria-hidden="true"><span><span class="x-legend-tick"></span>損益兩平</span>`
-      + '<span><span class="x-legend-dot"></span>模型，未過線</span><span><span class="x-legend-dot is-cross"></span>模型，過線</span></div>';
+      + '<span><span class="x-legend-dot"></span>模型沒有過線</span><span><span class="x-legend-dot is-cross"></span>模型過線</span></div>';
   },
   /** 共用注意事項：資料品質旗標、台彩市場警示、盤口過舊（首頁展開列與單場頁共用） */
   gameNotes(game) {
@@ -622,12 +626,12 @@ const NBA = {
 
   /* ---------------- 單場對戰（SPEC §6）：只整理 API 已有的值 ---------------- */
   /**
-   * 單場結論大標，兩行：{ line1, pre, red, post }；red 是過線選項（呈現時上紅字）。
-   * 順序同 gameHeadline：沒預測 → 已開賽 → 沒台彩定價 → 有過線 → 沒過線。
+   * 單場結論大標，兩行：{ line1, pre, red, post }；mark 是模型過線的選項（呈現時加粗，不用紅色）。
+   * 順序同 gameHeadline：沒預測 → 已開賽 → 沒台彩定價 → 有模型過線 → 沒過線。
    */
   matchupHeadline(game) {
     const fav = this.favorite(game);
-    const out = (line1, pre = '', red = '', post = '') => ({ line1, pre, red, post, text: line1 + (pre || red || post ? `，${pre}${red}${post}` : '') });
+    const out = (line1, pre = '', mark = '', post = '') => ({ line1, pre, mark, post, text: line1 + (pre || mark || post ? `，${pre}${mark}${post}` : '') });
     const team = fav ? this.teamShort(fav.team) : null;
     const pick = team ? `模型賽前看好${team}` : '這場沒有模型預測';
     if (game.status === 'postponed') return out('比賽延賽', team ? `模型原本看好${team}` : '');
@@ -648,9 +652,9 @@ const NBA = {
       return out(line1, anyRaw ? '台彩盤口還沒定價' : '台彩還沒開盤');
     }
     const crossing = this.marketRows(game, { includeH1Ml: true }).filter((r) => this.isCrossing(r.outcome));
-    if (crossing.length === 1) return out(line1, '但只有', crossing[0].option, '過線');
-    if (crossing.length > 1) return out(line1, '過線的是', crossing[0].option, ` 等 ${crossing.length} 個`);
-    return out(line1, '但台彩賠率下沒有過線選項');
+    if (crossing.length === 1) return out(line1, '模型過線的只有', crossing[0].option);
+    if (crossing.length > 1) return out(line1, '模型過線的是', crossing[0].option, ` 等 ${crossing.length} 個`);
+    return out(line1, '但台彩賠率下沒有模型過線的選項');
   },
   /** 為什麼看好：contributions 依絕對值排序取前 k 項（正值 = 有利主隊） */
   topContributions(features, k = 8) {
@@ -716,7 +720,7 @@ const NBA = {
     return `最近 ${done.length} 次交手${this.teamShort(game[lead])} ${Math.max(wh, wa)} 勝 ${Math.min(wh, wa)} 敗`
       + (seasons > 1 ? '，但橫跨好幾個球季，陣容已經不同。' : '。');
   },
-  /** 上下半場對照台彩大小分盤線：{ h1, full }，各含 pred、line、cross（該盤有過線選項） */
+  /** 上下半場對照台彩大小分盤線：{ h1, full }，各含 pred、line、cross（該盤有模型過線的選項） */
   halvesVsLines(game) {
     const p = game?.prediction;
     const sum = (a, b) => (a == null || b == null ? null : Number(a) + Number(b));
@@ -771,7 +775,7 @@ const NBA = {
   },
 
   /* ---------------- 決策中心（SPEC §7）：只讀 /api/decision-board 已物化的值 ---------------- */
-  DECISION_GROUP_ZH: { actionable: '可操作', review: '需檢視', recorded: '已記錄', blocked: '受阻', inactive: '無正期望值', diagnostic: '國際盤診斷' },
+  DECISION_GROUP_ZH: { actionable: '可操作', review: '需檢視', recorded: '已記錄', blocked: '受阻', inactive: '不可下', diagnostic: '國際盤診斷' },
   /** 金額：台幣寫「N 元」，其他幣別沿用 money */
   yuan(v, cur = 'TWD') {
     if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '—';
@@ -829,18 +833,39 @@ const NBA = {
     if (!rows.length) return out('no_odds', 'sync', '先同步台彩盤口');
     const crossing = rows.filter(({ o }) => this.isCrossing(o));
     if (crossing.length && crossing.every(({ o }) => this.isStaleOpp(o))) {
-      return out('stale', 'sync', '先同步盤口，', '再看 ', `${crossing.length} 個過線選項`);
+      return out('stale', 'sync', '先同步盤口，', `再看 ${crossing.length} 個模型過線選項`);
     }
-    const open = rows.filter(({ o }) => o.status_group === 'actionable' || o.status_group === 'review');
+    const open = rows.filter(({ o }) => this.isActionable(o));
     if (open.length) {
       // 比的是畫面上的字：顯示出來相同才合成一句
       const shown = open.map(({ o }) => (o.capacity_valid ? this.wholeAmount(o.suggested_stake_amount) : '—'));
       const same = shown.every((t) => t !== '—' && t === shown[0]);
       const cur = b.bankroll?.currency || 'TWD';
       const post = same ? `，${open.length > 1 ? '各自' : ''}最多 ${this.yuan(open[0].o.suggested_stake_amount, cur)}` : '';
-      return out('open', 'sync', '', '', `${open.length} 個過線選項`, post);
+      return out('open', 'sync', '', '', `${open.length} 個可下選項`, post);
     }
-    return out('none', 'sync', `${dayWord}沒有過線選項`);
+    return out('none', 'sync', `${dayWord}沒有可下的選項`);
+  },
+  /**
+   * 決策中心可下（含需檢視）：有額度，而且國際盤檢核支持。全站只有這種選項用紅色。
+   * decision-v1 的快照沒有國際盤否決，所以檢核結果要另外看，不能只看 status_group。
+   */
+  isActionable(o) {
+    return (o?.status_group === 'actionable' || o?.status_group === 'review') && this.anchorCheck(o)?.state === 'supported';
+  },
+  /** 模型過線的選項為什麼不能下：「模型過線 16 個：9 個國際盤不支持，7 個無法檢核。」只數已物化的 decision_status */
+  crossingBreakdown(board) {
+    const crossing = this.decisionOpps(board).map(({ o }) => o).filter((o) => this.isCrossing(o));
+    if (!crossing.length) return '';
+    const n = (f) => crossing.filter(f).length;
+    const is = (s) => (o) => o.decision_status === s;
+    const known = ['anchor_not_supported', 'anchor_unavailable', 'already_recorded', 'stale_odds', 'risk_cap_reached'];
+    const parts = [
+      [n((o) => this.isActionable(o)), '個可下'], [n(is('anchor_not_supported')), '個國際盤不支持'],
+      [n(is('anchor_unavailable')), '個無法檢核'], [n(is('already_recorded')), '個已記錄'], [n(is('stale_odds')), '個賠率過舊'],
+      [n(is('risk_cap_reached')), '個額度用完'], [n((o) => !this.isActionable(o) && !known.includes(o.decision_status)), '個有其他限制'],
+    ].filter(([k]) => k).map(([k, t]) => `${k} ${t}`);
+    return `模型過線 ${crossing.length} 個：${parts.join('，')}。`;
   },
   /** 資料新鮮度要列的元件：台彩盤口、預測、傷病、賽程，其他來源異常時才加列（個人資金與曝險不算來源） */
   freshnessComponents(health) {

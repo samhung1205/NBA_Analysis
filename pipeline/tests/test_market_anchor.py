@@ -1,4 +1,4 @@
-"""market-anchor-v1：定錨計算、決策中心檢核（只提醒）、前瞻報告的純邏輯（不連 DB）。"""
+"""market-anchor-v1：定錨計算、決策中心檢核、前瞻報告的純邏輯（不連 DB）。"""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -114,7 +114,7 @@ def test_first_half_and_unsupported_rules_are_not_checked():
     assert ma.check_outcome(a, ml() | {"settlement_rule": "quarter_line_split_settlement"}) is None
 
 
-# ---------------- 決策中心：只提醒 ---------------- #
+# ---------------- 決策中心：由 DB 列建立定錨 ---------------- #
 
 def build(odds_extra=()):
     games, odds, _, pricing = td.slate(2)
@@ -124,14 +124,19 @@ def build(odds_extra=()):
         day_snapshot=None, twsport_source=td.TWS_OK, paper={}, evidence={"badge": "x"}))
 
 
-def test_board_check_is_advisory_only():
-    plain, checked = build(), build(books(1, spread=8.0))          # 國際盤看好客隊 8 分，與模型相反
-    g1, g2 = (g["market_anchor"] for g in checked.snapshot["games"])
-    assert g1["status"] == "ok" and g1["checks"]["1010:home"]["ev"] < 0
+def test_board_builds_the_check_from_stored_international_quotes():
+    res = build(books(1, spread=8.0) + books(2, spread=-8.0, total=235.0))         # 第 1 場國際盤看好客隊，第 2 場與模型同向
+    g1, g2 = (g["market_anchor"] for g in res.snapshot["games"])
+    assert g1["checks"]["1010:home"]["ev"] < 0 and "stake" not in g1["checks"]["1010:home"] and "scale" not in g1
     assert set(g1["checks"]) == {"1010:home", "1010:away", "1011:over", "1011:under"}
-    assert g2["status"] == "unavailable" and "checks" not in g2
-    assert td.tw(plain) == td.tw(checked)                         # 資格、額度、排序、原因逐欄相同
-    assert plain.snapshot["summary"] == checked.snapshot["summary"]
+    assert g2["checks"]["1020:home"]["ev"] > 0 and g2["checks"]["1020:home"]["stake"] == 0.02
+    assert {(o["game_id"], o["market"], o["side"]) for o in td.q(res)} == {(2, "ml", "home"), (2, "total", "over")}
+
+
+def test_board_without_international_quotes_has_nothing_actionable():
+    res = build()
+    assert not td.q(res) and res.snapshot["summary"]["n_anchor_unavailable"] == 4
+    assert res.snapshot["games"][0]["market_anchor"]["reason"] == "not_enough_international_books"
 
 
 def test_started_game_has_no_check():

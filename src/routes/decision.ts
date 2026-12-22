@@ -114,7 +114,7 @@ r.get('/decision-board', async (c) => {
 
   return c.json({
     betting_day: date,
-    decision_version: DECISION_VERSION,
+    decision_version: snap?.decision_version ?? DECISION_VERSION,
     status: snap ? snap.status : games.length ? 'not_materialized' : 'no_games',
     materialized: !!snap,
     snapshot_id: snap?.id ?? null,
@@ -334,7 +334,7 @@ r.post('/bets', async (c) => {
       limits: check.limits, risk_state: risk }, 409)
   }
   if (check.requires_reason && !reason) {
-    return c.json({ error: 'override_reason_required', message: '超出 risk-v1 / decision-v1 額度時必須填寫原因', checks: check.checks }, 400)
+    return c.json({ error: 'override_reason_required', message: '超出 risk-v1 或建議新增額度時必須填寫原因', checks: check.checks }, 400)
   }
 
   const row: Record<string, unknown> = {
@@ -392,8 +392,8 @@ r.post('/bets', async (c) => {
 
 function confirmationMessage(checks: string[]) {
   if (checks.some((x) => x.startsWith('exceeds_risk_v1'))) return 'Exceeds risk-v1 limit：需要明確確認並填寫原因（記錄為 user_override，不視為策略合規）'
-  if (checks.includes('already_recorded_no_top_up')) return '此機會已記錄實際下注；decision-v1 不補單（需要明確確認並填寫原因）'
-  if (checks.includes('above_decision_v1_proposed_capacity')) return '高於 decision-v1 建議的新增額度（需要明確確認並填寫原因）'
+  if (checks.includes('already_recorded_no_top_up')) return '此機會已記錄實際下注，不再補單（需要明確確認並填寫原因）'
+  if (checks.includes('above_decision_v1_proposed_capacity')) return '高於建議的新增額度（需要明確確認並填寫原因）'
   if (checks.some((x) => x.startsWith('opportunity_not_qualified'))) return '此機會目前不是 qualified（記錄為 outside_model）'
   return '目前無法驗證風險額度（bankroll 未設定或重新計算中）：確認後記錄為 missing_context'
 }

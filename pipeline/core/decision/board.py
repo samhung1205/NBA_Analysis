@@ -1,5 +1,5 @@
 """
-Decision board（decision-v1；純函式：輸入 DB 列 → 一個 user × betting day 的物化決策檢視）
+Decision board（decision-v2；純函式：輸入 DB 列 → 一個 user × betting day 的物化決策檢視）
 ------------------------------------------------------------
     build_board(BoardInputs) -> BoardResult
 
@@ -12,20 +12,23 @@ Decision board（decision-v1；純函式：輸入 DB 列 → 一個 user × bett
     already_recorded              同一 game × market 已有有效實際下注（新增額度 0；不 top-up）
     no_positive_ev / unsupported  D.3：EV ≤ 0 / 不支援的結算
     stale_odds / no_prediction / no_odds / data_incomplete   D.3：報價過舊 / 無預測 / 市場未開 / 組合不完整或不合法
+    anchor_not_supported          國際盤（market-anchor-v1）機率下，同一台彩賠率的 EV ≤ 0
+    anchor_unavailable            國際盤無法檢核（上半場、不足 3 家、過舊、缺模型尺度）
     bankroll_unavailable          沒有 bankroll 或無法凍結 day_start（不產生 actionable 金額）
     data_incomplete               實際下注資料不完整（exposure 無法完整計算 → 保守：不給新額度）
     actual_exposure_over_limit    實際 exposure 已超過 risk-v1（單日或同場）→ 新額度 0（不改歷史、不用負數額度）
     risk_cap_reached              剩餘額度 = 0
     qualified                     有正的新增額度（資料品質旗標 → status_group = review）
 國際盤（Odds API）只輸出 diagnostic（EV 等），永遠沒有額度、不是台彩證據。
-games[].market_anchor（market-anchor-v1）只是提醒：不影響 qualification / 額度 / decision_status / 排序。
+國際盤檢核（market-anchor-v1）只能否決或縮小台彩選項：通過後單筆 = min(模型, 國際盤) 的 ¼ Kelly，再套 risk-v1 縮放。
+D.3 欄位（full / fractional / single_bet_capped / theoretical_final）仍是只看模型的理論值，不改寫。
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
@@ -35,6 +38,7 @@ from ..execution.policy import StrategyScope
 from ..pricing.alignment import latest_snapshots_as_of, select_prediction
 from ..pricing.job import HORIZON
 from ..sizing import engine as sz
+from ..sizing import kelly
 from ..sizing.job import select_candidates
 from ..timeutil import ensure_utc, parse_utc
 from . import bankroll as bk
@@ -45,7 +49,8 @@ GROUP_ORDER = {P.ACTIONABLE: 0, P.REVIEW: 1, P.RECORDED: 2, P.BLOCKED: 3, P.INAC
 STATUS_GROUP = {P.QUALIFIED: P.ACTIONABLE, P.ALREADY_RECORDED: P.RECORDED, P.NO_POSITIVE_EV: P.INACTIVE,
                 P.UNSUPPORTED: P.INACTIVE, P.STALE_ODDS: P.BLOCKED, P.NO_PREDICTION: P.BLOCKED, P.NO_ODDS: P.BLOCKED,
                 P.RISK_CAP_REACHED: P.BLOCKED, P.ACTUAL_EXPOSURE_OVER_LIMIT: P.BLOCKED,
-                P.BANKROLL_UNAVAILABLE: P.BLOCKED, P.DATA_INCOMPLETE: P.BLOCKED}
+                P.BANKROLL_UNAVAILABLE: P.BLOCKED, P.DATA_INCOMPLETE: P.BLOCKED,
+                P.ANCHOR_NOT_SUPPORTED: P.INACTIVE, P.ANCHOR_UNAVAILABLE: P.BLOCKED}
 D3_TO_STATUS = {sz.NO_POSITIVE_EV: P.NO_POSITIVE_EV, sz.UNSUPPORTED_SETTLEMENT: P.UNSUPPORTED,
                 sz.STALE_QUOTE: P.STALE_ODDS, sz.NO_PREDICTION: P.NO_PREDICTION, sz.MARKET_NOT_OPEN: P.NO_ODDS,
                 sz.MUTUALLY_EXCLUSIVE: P.DATA_INCOMPLETE, sz.INVALID_PROBABILITY: P.DATA_INCOMPLETE,
@@ -80,6 +85,7 @@ class BoardInputs:
     # 只供 seed / fixture（seed 預測不是 production ml-v2.0，無法走 production 選擇）；production 一律 None
     candidate_selector: Callable[..., Any] | None = None
     prediction_selector: Callable[[list[dict], int, datetime], dict | None] | None = None
+    anchor_selector: Callable[[int], dict] | None = None          # game_id → market_anchor.build_anchor 的結果
 
 
 @dataclass
@@ -169,15 +175,60 @@ def _prediction_summary(pred_rows: list[dict], gid: int, now: datetime) -> dict 
             "data_quality_flags": list(((fj.get("data_quality") or {}).get("flags")) or [])}
 
 
-def _anchor_check(inp: "BoardInputs", game: dict, now: datetime, outcomes: list[dict]) -> dict | None:
-    """國際盤檢核；只對未開賽且有台彩 outcome 的比賽計算。"""
-    if not outcomes or (game.get("status") or "scheduled") != "scheduled" \
-            or ensure_utc(parse_utc(game["date_utc"])) <= now:
+# D.3 的注碼原因講的是只看模型的理論組合；決策中心的額度另外縮放，只顯示實際發生的原因
+_BET_CAP = "single_bet_cap_applied"
+_D3_STAKE_REASONS = (_BET_CAP, "game_exposure_scaled", "daily_exposure_scaled")
+
+
+def _build_anchors(inp: "BoardInputs", game_ids: set[int], now: datetime) -> dict[int, dict]:
+    """有台彩 outcome 的未開賽比賽 → 國際盤定錨（build_anchor 的結果）。"""
+    out = {}
+    for gid in sorted(game_ids):
+        if inp.anchor_selector is not None:
+            out[gid] = inp.anchor_selector(gid)
+            continue
+        pred = select_prediction(inp.pred_rows, gid, now)
+        out[gid] = market_anchor.build_anchor([r for r in inp.odds_rows if int(r["game_id"]) == gid], now,
+                                              market_anchor.model_scales(pred.row if pred else None))
+    return out
+
+
+@dataclass(frozen=True)
+class _Gate:
+    """一個台彩 outcome 的國際盤檢核。"""
+    ev: float | None                      # None = 無法檢核
+    prob: float | None = None
+    fraction: float | None = None         # 國際盤 ¼ Kelly，套單筆上限
+
+    @property
+    def status(self) -> str | None:
+        """None = 通過。"""
+        if self.ev is None:
+            return P.ANCHOR_UNAVAILABLE
+        return None if self.ev > 0 and self.fraction > P.EXPOSURE_EPS else P.ANCHOR_NOT_SUPPORTED
+
+
+def _gate(anchor: dict | None, pricing: dict, pol) -> _Gate:
+    j = market_anchor.judge_outcome(anchor, pricing) if anchor else None
+    if j is None:
+        return _Gate(None)
+    try:
+        full = kelly.full_kelly_fraction(j["win"], j["push"], j["loss"], pricing["decimal_odds"])
+    except kelly.KellyInputError:
+        return _Gate(None)
+    return _Gate(j["ev"], j["win"], min(full * pol.kelly_multiplier, pol.max_bet_fraction))
+
+
+def _anchor_out(anchor: dict | None, gates: list[tuple[dict, _Gate]]) -> dict | None:
+    """games[].market_anchor：定錨摘要 + 每個可檢核 outcome 的勝率 / EV / 國際盤單筆比例（顯示用，四捨五入）。"""
+    if anchor is None:
         return None
-    gid = int(game["id"])
-    pred = select_prediction(inp.pred_rows, gid, now)
-    return market_anchor.game_check([r for r in inp.odds_rows if int(r["game_id"]) == gid],
-                                    pred.row if pred else None, outcomes, now)
+    out = {k: v for k, v in anchor.items() if k != "scale"}
+    if anchor["status"] == market_anchor.OK:
+        out["checks"] = {market_anchor.outcome_key(pr): {"prob": round(g.prob, 4), "ev": round(g.ev, 4),
+                                                         **({"stake": round(g.fraction, 4)} if g.status is None else {})}
+                         for pr, g in gates if g.ev is not None}
+    return out
 
 
 def _floor_amount(x: float) -> float:
@@ -260,17 +311,26 @@ def build_board(inp: BoardInputs) -> BoardResult:
     exposure_known = expo.day_fraction is not None and not expo.incomplete
 
     # ---- 4. 台彩 outcome → decision status ---- #
-    participants = [r for r in participants_all if (r.game_id, r.market) not in recorded]
+    priced = {id(r): pricing_by_id[int(r.market_pricing_snapshot_id)] for r in results
+              if r.market_pricing_snapshot_id and int(r.market_pricing_snapshot_id) in pricing_by_id}
+    anchors = _build_anchors(inp, {r.game_id for r in results if id(r) in priced and gstart[r.game_id] > now}, now)
+    gates = {id(r): _gate(anchors.get(r.game_id), priced[id(r)], pol) for r in results if id(r) in priced}
+    # 已記錄的市場與國際盤未通過的選項先排除，不占其他選項的額度；通過者的單筆取模型與國際盤較小者
+    participants = [r for r in participants_all if (r.game_id, r.market) not in recorded
+                    and id(r) in gates and gates[id(r)].status is None]
     rescaled: dict[int, ex.Rescaled] = {}
     if exposure_known and participants:
-        rescaled = ex.rescale_with_actual(participants, expo, policy=pol)
+        rescaled = ex.rescale_with_actual(
+            [replace(r, single_bet_capped_fraction=min(r.single_bet_capped_fraction, gates[id(r)].fraction))
+             for r in participants], expo, policy=pol)
     resc_by_member = {id(participants[i]): v for i, v in rescaled.items()}
     paper = inp.paper or {}
     opps: list[dict[str, Any]] = []
     for r in results:
-        pr = pricing_by_id.get(int(r.market_pricing_snapshot_id)) if r.market_pricing_snapshot_id else None
+        pr = priced.get(id(r))
         if pr is None:
             continue
+        gate = gates[id(r)]
         o = _opp_base(r.game_id, pr, odds_by_id.get(int(pr["odds_snapshot_id"])), "taiwan_primary", P.TAIWAN_LABEL)
         o.update(d3_qualification_status=r.qualification_status, full_kelly_fraction=r.full_kelly_fraction,
                  fractional_kelly_fraction=r.fractional_kelly_fraction,
@@ -306,9 +366,13 @@ def build_board(inp: BoardInputs) -> BoardResult:
             else:
                 o["reasons"].append("market_has_recorded_bet:" + ",".join(sorted({b.side or '?' for b in linked})))
             o["user_adjusted_fraction"] = 0.0
-            o["reasons"].append("no_top_up:decision-v1")
+            o["reasons"].append(f"no_top_up:{P.DECISION_VERSION}")
         elif r.qualification_status not in ex.PARTICIPANT_STATUSES:
             status = D3_TO_STATUS.get(r.qualification_status, P.DATA_INCOMPLETE)
+            o["user_adjusted_fraction"] = 0.0
+        elif gate.status is not None:
+            status = gate.status
+            o["reasons"] = [x for x in o["reasons"] if x not in _D3_STAKE_REASONS]
             o["user_adjusted_fraction"] = 0.0
         elif expo.incomplete:
             status = P.DATA_INCOMPLETE
@@ -319,6 +383,10 @@ def build_board(inp: BoardInputs) -> BoardResult:
             o["reasons"].append(bankroll_reason or "day_start_not_established")
         else:
             rs = resc_by_member[id(r)]
+            limited = gate.fraction < r.single_bet_capped_fraction
+            o["reasons"] = [x for x in o["reasons"] if x not in _D3_STAKE_REASONS or (x == _BET_CAP and not limited)]
+            if limited:
+                o["reasons"].append("stake_limited_by_anchor")
             o.update(user_adjusted_fraction=rs.user_adjusted_fraction, game_scale_factor=rs.game_scale_factor,
                      day_scale_factor=rs.day_scale_factor, remaining_game_fraction=rs.remaining_game_fraction,
                      remaining_day_fraction=rs.remaining_day_fraction, actual_game_exposure=rs.actual_game_exposure)
@@ -422,7 +490,8 @@ def build_board(inp: BoardInputs) -> BoardResult:
                                       else max(0.0, pol.max_game_fraction - used) * base),
             "actual_bet_ids": sorted(b.bet_id for b in day_bets if b.active and b.game_id == gid),
             "paper_decision": paper.get(gid) if inp.paper is not None else None,
-            "market_anchor": _anchor_check(inp, g, now, mine)})
+            "market_anchor": _anchor_out(anchors.get(gid), [(priced[id(r)], gates[id(r)]) for r in results
+                                                            if r.game_id == gid and id(r) in priced])})
 
     # ---- 8. 摘要 / bankroll / evidence ---- #
     rem_day = None if expo.day_fraction is None else max(0.0, pol.max_day_fraction - expo.day_fraction)
@@ -468,6 +537,8 @@ def build_board(inp: BoardInputs) -> BoardResult:
         "n_review": sum(o["status_group"] == P.REVIEW for o in tw_opps),
         "n_already_recorded": sum(o["decision_status"] == P.ALREADY_RECORDED for o in tw_opps),
         "n_blocked_outcomes": sum(o["status_group"] == P.BLOCKED for o in tw_opps),
+        "n_anchor_not_supported": sum(o["decision_status"] == P.ANCHOR_NOT_SUPPORTED for o in tw_opps),
+        "n_anchor_unavailable": sum(o["decision_status"] == P.ANCHOR_UNAVAILABLE for o in tw_opps),
         "n_positive_ev_taiwan": sum((o.get("ev_per_unit") or 0) > 0 for o in tw_opps),
         "n_international_diagnostic": sum(o["scope_kind"] != "taiwan_primary" for o in opps),
         "taiwan_odds_states": {s: tw_states.count(s) for s in sorted(set(tw_states))},
