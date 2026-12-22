@@ -27,11 +27,14 @@
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const urlDate = new URLSearchParams(location.search).get('date');
   let currentDate = DATE_RE.test(urlDate || '') ? urlDate : NBA.tpeDateStr(0);
+  let autoDate = !DATE_RE.test(urlDate || ''); // 沒有指定日期：今天的比賽都打完時改看明天
   let board = null;
   let loadSeq = 0;
   let lastLoadedAt = 0;
   let resumeAfterLoad = false;
-  let filterKey = 'all';
+  // 從單場頁過來時只列那一場（?game=）
+  const urlGame = new URLSearchParams(location.search).get('game');
+  let filterKey = /^\d+$/.test(urlGame || '') ? `game:${urlGame}` : 'all';
   let selKey = null;
 
   /*
@@ -275,7 +278,10 @@
       gamesEl.innerHTML = `<h2 class="p-h2">台彩選項</h2>${missingNotes(d)}`;
       return;
     }
-    if (filterKey !== 'all' && !NBA.decisionFilter(all, filterKey).length) filterKey = 'all';
+    // 篩選沒有內容，或這天只有一場有選項（沒有逐場按鈕可以取消）時，回到全部
+    const onlyGame = filterKey.startsWith('game:') && (d.games || []).filter((g) => (g.taiwan || []).length).length < 2;
+    if (filterKey !== 'all' && (onlyGame || !NBA.decisionFilter(all, filterKey).length)) filterKey = 'all';
+    syncGameParam();
     const rows = NBA.decisionFilter(all, filterKey);
     if (!rows.some(({ o }) => oppKey(o) === selKey)) {
       const remembered = readSel(d.betting_day);
@@ -323,9 +329,11 @@
       ...(g.key_absences ? [`這場有 ${g.key_absences} 位主力缺陣，詳見傷病頁`] : []),
     ];
     const valid = !!o.capacity_valid;
-    const stake = valid && o.suggested_stake_amount != null ? yuan(o.suggested_stake_amount) : yuan(0);
     const e = d.actual_exposure || {};
     const riskOk = !!d.risk_state?.capacity_valid;
+    // 額度有效時才有數字：這個選項不可下是 0 元；額度重算中或還沒設定資金是「—」，不寫成 0
+    const stake = !riskOk || d.bankroll?.configured === false ? '—'
+      : valid && o.suggested_stake_amount != null ? yuan(o.suggested_stake_amount) : yuan(0);
     const primary = canRecordPrimary(o);
     const verb = primary ? '記錄下注' : '我已下注';
     const label = `${matchupShort(g)} ${optionPlain(o, g)} 賠率 ${NBA.odds(o.decimal_odds)}`;
@@ -657,6 +665,15 @@
 
   /* ------------------------------ 載入 ------------------------------ */
 
+  /** ?game= 跟著逐場篩選走；換成其他篩選就拿掉 */
+  function syncGameParam() {
+    const url = new URL(location.href);
+    const id = filterKey.startsWith('game:') ? filterKey.slice(5) : null;
+    if (url.searchParams.get('game') === id) return;
+    if (id) url.searchParams.set('game', id); else url.searchParams.delete('game');
+    history.replaceState(history.state, '', url);
+  }
+
   function syncDate(date) {
     if (picker) picker.value = date;
     const t = new Date(`${date}T00:00:00Z`);
@@ -667,6 +684,8 @@
     if (title) title.textContent = `決策中心，${word === md.split('（')[0] ? '' : word + ' '}${md}`;
     document.title = `決策中心 ${md} — NBA 預測平台`;
     tabs.forEach((tb) => tb.setAttribute('aria-pressed', String(NBA.tpeDateStr(Number(tb.dataset.dday)) === date)));
+    if (autoDate) return; // 還沒決定看哪一天：先不寫進網址，登入後才會照同一套規則
+    NBA.setDay(date);
     const url = new URL(location.href);
     if (url.searchParams.get('date') !== date) {
       url.searchParams.set('date', date);
@@ -704,7 +723,7 @@
     if (silent && modalRoot.innerHTML) return;
     const keep = silent && date === currentDate && board ? captureView() : null;
     const seq = ++loadSeq;
-    if (date !== currentDate) { filterKey = 'all'; selKey = null; }
+    if (date !== currentDate) { filterKey = 'all'; selKey = null; autoDate = false; }
     currentDate = date;
     syncDate(date);
     if (!keep) {
@@ -716,6 +735,12 @@
     try {
       const next = await NBA.get(`/api/decision-board?date=${encodeURIComponent(date)}`);
       if (seq !== loadSeq) return; // 期間又切換了日期 / 重新載入：丟棄較舊的回應
+      if (autoDate) {
+        autoDate = false;
+        const day = NBA.defaultDay(next.games);
+        if (day !== date) { load(day); return; }
+        syncDate(date);
+      }
       board = next;
       lastLoadedAt = Date.now();
       renderHero(board);
@@ -807,8 +832,9 @@
     else if (act === 'next') jumpToNextActionable();
   });
 
-  tabs.forEach((t) => t.addEventListener('click', () => load(NBA.tpeDateStr(Number(t.dataset.dday)))));
-  if (picker) picker.addEventListener('change', () => picker.value && load(picker.value));
+  const pick = (date) => { autoDate = false; load(date); };
+  tabs.forEach((t) => t.addEventListener('click', () => pick(NBA.tpeDateStr(Number(t.dataset.dday)))));
+  if (picker) picker.addEventListener('change', () => picker.value && pick(picker.value));
   $('decision-refresh').addEventListener('click', () => load(currentDate));
   window.addEventListener('nba:twsport-synced', () => load(currentDate, { silent: true }));
   setInterval(() => { if (document.visibilityState === 'visible') load(currentDate, { silent: true }); }, 60000);

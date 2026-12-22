@@ -61,6 +61,53 @@ const NBA = {
     now.setUTCDate(now.getUTCDate() + offsetDays);
     return now.toISOString().slice(0, 10);
   },
+  /* ---------------- 跨頁日期（今日賽事、決策中心、傷病共用一套規則） ---------------- */
+  DAY_RE: /^\d{4}-\d{2}-\d{2}$/,
+  DAY_KEY: 'nba.day.v1', // 這個分頁正在看的日期 { today, day }
+  DEFAULT_DAY_KEY: 'nba.defaultDay.v1', // 今天的賽事是否已打完的判斷結果 { today, day }
+  viewDay: null,
+  /** 網址的 ?date=；沒有或格式不對回傳 null */
+  urlDay() {
+    const d = new URLSearchParams(location.search).get('date');
+    return this.DAY_RE.test(d || '') ? d : null;
+  },
+  /** 隔天之後就失效的小記錄；讀不到儲存空間時當作沒有 */
+  readDay(storage, key) {
+    try {
+      const v = JSON.parse(window[storage].getItem(key) || 'null');
+      return v && v.today === this.tpeDateStr(0) && this.DAY_RE.test(v.day || '') ? v.day : null;
+    } catch { return null; }
+  },
+  writeDay(storage, key, day) {
+    try { window[storage].setItem(key, JSON.stringify({ today: this.tpeDateStr(0), day })); } catch { /* 無痕或封鎖儲存：只影響跨頁記憶 */ }
+  },
+  /** 這一天還有未開賽或進行中的比賽（首頁用 status，決策中心用 game_status） */
+  hasActiveGames(games) {
+    return (games || []).some((g) => ['scheduled', 'live'].includes(g.game_status ?? g.status));
+  },
+  /** 沒有指定日期時看哪一天：今天還有比賽就看今天，都打完或沒有比賽就看明天 */
+  defaultDay(todayGames) {
+    const day = this.tpeDateStr(this.hasActiveGames(todayGames) ? 0 : 1);
+    this.writeDay('localStorage', this.DEFAULT_DAY_KEY, day);
+    return day;
+  },
+  /** 傷病頁讀不到賽程，沿用今天在首頁或決策中心判斷過的結果；還沒判斷過就看今天 */
+  knownDefaultDay() {
+    return this.readDay('localStorage', this.DEFAULT_DAY_KEY) || this.tpeDateStr(0);
+  },
+  /** 記住正在看的日期，並讓導覽的今日賽事、決策中心、傷病帶著它；過去的日期不帶，回到預設規則 */
+  setDay(day) {
+    this.viewDay = day >= this.tpeDateStr(0) ? day : null;
+    this.writeDay('sessionStorage', this.DAY_KEY, this.viewDay);
+    this.syncNavDay();
+  },
+  syncNavDay() {
+    const day = this.viewDay || this.readDay('sessionStorage', this.DAY_KEY);
+    document.querySelectorAll('#main-nav a, #bottom-nav a').forEach((a) => {
+      const path = (a.getAttribute('href') || '').split('?')[0];
+      if (['/', '/decision', '/injuries'].includes(path)) a.setAttribute('href', day ? `${path}?date=${day}` : path);
+    });
+  },
   /** UTC ISO → 台北日期 YYYY-MM-DD；無法解析回傳 null */
   tpeDateOf(iso) {
     if (!iso) return null;
@@ -533,6 +580,7 @@ const NBA = {
   },
   /** 單場結論句（SPEC §5.5，依序套用第一個符合的） */
   gameHeadline(game) {
+    if (game.status !== 'scheduled') return `${this.matchupHeadline(game).text}。`;
     const fav = this.favorite(game);
     if (!fav) return '還沒有模型預測。';
     const team = this.teamShort(fav.team);
@@ -549,26 +597,49 @@ const NBA = {
     }
     return even ? '幾乎五五波，台彩賠率下沒有模型過線的選項。' : `模型看好${team}，但台彩賠率下沒有模型過線的選項。`;
   },
-  /**
-   * 首頁大標（SPEC §5.2）。計數範圍：未開賽場次中，台彩且已定價的所有 outcome。
-   * 回傳 { kind, text, n, m }；text 是純文字，呈現時再加換行與紅字。
-   */
-  homeHeadline(games, dayWord) {
-    const list = games || [];
-    if (!list.length) return { kind: 'no_games', text: '這天沒有比賽', n: 0, m: 0 };
-    const open = list.filter((g) => g.status === 'scheduled');
-    if (!open.length) return { kind: 'all_started', text: `${dayWord} ${list.length} 場，都已開賽或結束`, n: 0, m: 0 };
+  /** 已結束的比賽，賽前看好的一邊有沒有贏：'hit' / 'miss'；還沒結束、沒有預測或沒有比分回傳 null */
+  pickResult(game) {
+    const fav = this.favorite(game);
+    if (game?.status !== 'final' || !fav || !this.hasActualScore(game) || game.score.home === game.score.away) return null;
+    return (game.score.home > game.score.away ? 'home' : 'away') === fav.side ? 'hit' : 'miss';
+  },
+  /** 已結束的比賽猜對幾場：{ n, hits }，只數有預測、有比分的場次 */
+  dayRecord(games) {
+    const done = (games || []).map((g) => this.pickResult(g)).filter(Boolean);
+    return { n: done.length, hits: done.filter((r) => r === 'hit').length };
+  },
+  /** 台彩比較的狀態與計數；計數範圍是未開賽場次中，台彩且已定價的所有 outcome */
+  marketState(games) {
+    const open = (games || []).filter((g) => g.status === 'scheduled');
     const outs = open.flatMap((g) => this.twOutcomes(g).map((x) => x.outcome));
     const n = outs.length;
     const m = outs.filter((o) => this.isCrossing(o)).length;
-    if (!n) {
-      const anyRaw = open.some((g) => Object.values(g?.odds?.twsport || {}).some((v) => v));
-      return anyRaw
-        ? { kind: 'not_priced', text: `${dayWord} ${list.length} 場，台彩盤口還沒定價`, n, m }
-        : { kind: 'no_odds', text: `${dayWord} ${list.length} 場，台彩還沒開盤`, n, m };
+    const anyRaw = open.some((g) => Object.values(g?.odds?.twsport || {}).some((v) => v));
+    const market = !open.length ? 'closed' : n ? (m ? 'crossing' : 'no_crossing') : anyRaw ? 'not_priced' : 'no_odds';
+    return { market, n, m };
+  },
+  /**
+   * 首頁大標（SPEC §5.2）：先講預測。未開賽的比賽裡勝率最高的一場；都開賽了就講猜對幾場。
+   * 回傳 { kind, text, pick, record, market, n, m }；text 是純文字，過線數只給下面的說明用。
+   */
+  homeHeadline(games, dayWord) {
+    const list = games || [];
+    const record = this.dayRecord(list);
+    const out = (kind, text, pick = null) => ({ kind, text, pick, record, ...this.marketState(list) });
+    if (!list.length) return out('no_games', '這天沒有比賽');
+    const total = `${dayWord} ${list.length} 場`;
+    const open = list.filter((g) => g.status === 'scheduled');
+    if (!open.length) {
+      const ended = list.every((g) => g.status === 'final');
+      if (ended && record.n) return out('finished', `${total}，模型猜對 ${record.hits} 場`);
+      return out('started', `${total}，${ended ? '都已結束' : '都已開賽或結束'}`);
     }
-    if (m) return { kind: 'crossing', text: `${dayWord} ${n} 個選項，${m} 個模型過線`, n, m };
-    return { kind: 'no_crossing', text: `${dayWord} ${n} 個選項，模型都沒有過線`, n, m };
+    const picks = open.map((game) => ({ game, fav: this.favorite(game) })).filter((x) => x.fav)
+      .sort((a, b) => b.fav.prob - a.fav.prob || String(a.game.date_utc).localeCompare(String(b.game.date_utc)));
+    if (!picks.length) return out('no_prediction', `${total}，還沒有模型預測`);
+    const top = picks[0];
+    if (this.confidenceCategory(top.fav.prob) === 'even') return out('even', `${total}，都接近五五波`, top);
+    return out('pick', `${total}，最看好${this.teamShort(top.fav.team)}，勝率 ${this.pct(top.fav.prob)}`, top);
   },
   /** 比較表窄版第三行：賠率 1.75，損益兩平 57.1%（整數盤改寫退款機率） */
   crossSubLine(o) {
@@ -641,7 +712,8 @@ const NBA = {
       const d = Math.abs(game.score.home - game.score.away);
       const lead = d === 0 ? '比分平手' : `${this.teamShort(game[w])}領先 ${d} 分`;
       if (game.status === 'live') return out(`比賽進行中，${lead}`, pick);
-      return out(`${this.teamShort(game[w])}贏 ${d} 分`, fav ? `${pick}，${w === fav.side ? '結果相符' : '結果相反'}` : pick);
+      const result = { hit: '，猜對', miss: '，猜錯' }[this.pickResult(game)] || '';
+      return out(`${this.teamShort(game[w])}贏 ${d} 分`, `${pick}${result}`);
     }
     if (!fav) return out('還沒有模型預測');
     let line1;
@@ -909,6 +981,36 @@ const NBA = {
     if (v === 'slight') return { kind: v, text: `近 ${n} 場，模型只比擲硬幣好一點` };
     return { kind: v, text: `近 ${n} 場，模型猜對 ${(Number(wl.accuracy) * 100).toFixed(1)}%` };
   },
+  /* ---------------- 把握度實際命中率（Python 物化的 confidence_bins，這裡只顯示） ---------------- */
+  CONFIDENCE_ZH: { sure: '有把握', lean: '略偏一邊', even: '五五波' },
+  HIT_KEY: 'nba.hitRates.v1',
+  confidenceRange(key) {
+    const [hi, lo] = [Math.round(this.PROB_SURE * 100), Math.round(this.PROB_LEAN * 100)];
+    return { sure: `勝率 ${hi}% 以上`, lean: `勝率 ${lo}% 到 ${hi}%`, even: `勝率不到 ${lo}%` }[key] || '';
+  },
+  /** 首頁與戰績頁讀到報告時留一份在這台裝置，單場頁直接用，不必多發請求 */
+  saveHitRates(row) {
+    const bins = row?.report?.evaluations?.final_t60?.win_logistic?.confidence_bins;
+    try {
+      if (!Array.isArray(bins) || row.stale) localStorage.removeItem(this.HIT_KEY);
+      else localStorage.setItem(this.HIT_KEY, JSON.stringify({ at: row.generated_at, bins }));
+    } catch { /* 無痕或封鎖儲存：單場頁只顯示連結 */ }
+  },
+  /** 超過 24 小時的不用 */
+  readHitRates() {
+    try {
+      const v = JSON.parse(localStorage.getItem(this.HIT_KEY) || 'null');
+      const age = Date.now() - new Date(v?.at).getTime();
+      return Array.isArray(v?.bins) && age >= 0 && age < 24 * 3600 * 1000 ? v.bins : null;
+    } catch { return null; }
+  },
+  /** 單場頁勝率旁的一句話：同樣把握的比賽最近猜對幾場；沒有資料回傳空字串 */
+  hitRateText(prob, bins) {
+    const key = this.confidenceCategory(prob);
+    const b = (bins || []).find((x) => x.key === key);
+    if (!b || !Number(b.n)) return '';
+    return `近 14 天，${this.confidenceRange(key)}的預測有 ${b.n} 場，猜對 ${b.hits} 場（${this.pct(b.accuracy)}）${Number(b.n) < 30 ? '，場數還少' : ''}。`;
+  },
   /** Brier 尺標：左 0.250、右 0.200（越右越準），超出貼齊邊緣；回傳 0–1 的位置 */
   BRIER_AXIS: [0.25, 0.2],
   brierPos(b) {
@@ -1003,6 +1105,11 @@ const NBA = {
   settledCount(p) {
     return p ? (Number(p.wins) || 0) + (Number(p.losses) || 0) + (Number(p.pushes) || 0) : 0;
   },
+  /** 資金摘要仍代表目前的注單與資金（沒有附狀態的舊回應視為有效）；不是的話不能顯示額度 */
+  bankrollCurrent(bankroll) {
+    const st = bankroll?.summary_state;
+    return !st || st.status === 'current';
+  },
   /**
    * 帳本大標：回傳 { kind, line1, line2 }。
    * bankroll：/api/bankroll（configured、summary）；perf：actual_performance；
@@ -1019,7 +1126,7 @@ const NBA = {
     const settled = this.settledCount(perf);
     const n = Number(perf.n_bets) || 0;
     if (!n && !nBets) {
-      const money = bankroll?.summary?.current_bankroll;
+      const money = this.bankrollCurrent(bankroll) ? bankroll?.summary?.current_bankroll : null;
       return { kind: 'empty', line1: '還沒有注單，', line2: money != null ? `資金 ${yuan(money)}` : '資金摘要還在計算' };
     }
     if (!settled) {
@@ -1094,6 +1201,7 @@ const NBA = {
 
 document.addEventListener('DOMContentLoaded', () => {
   NBA.renderAuthBox();
+  NBA.syncNavDay();
   // 頁面腳本重畫內容或視窗寬度改變後，重新判斷哪些表格需要捲動（每個畫面更新最多一次）
   let queued = false;
   const sync = () => {

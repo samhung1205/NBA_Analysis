@@ -158,6 +158,32 @@
     return notes.length ? `<p class="p-note pf-notes">${esc(notes.join(''))}</p>` : '';
   }
 
+  /* --------------------------- 把握度命中率 --------------------------- */
+
+  /** 模型說 69% 時實際多常猜對：依看好那一邊的勝率分三組，數字全部來自報告 */
+  function confidenceSection(row) {
+    const wl = row?.report?.evaluations?.final_t60?.win_logistic;
+    if (!wl?.n) return '';
+    const bins = Array.isArray(wl.confidence_bins) ? wl.confidence_bins : null;
+    const head = '<h2 class="p-h2 pf-h2 pf-conf-h" id="pf-conf-h">模型說有把握時，實際多常猜對</h2>';
+    if (!bins) {
+      return `<section class="p-section pf-sec" aria-labelledby="pf-conf-h">${head}
+        <p class="p-body">目前的報告還沒有按把握度分組，下次更新報告後會列在這裡。</p></section>`;
+    }
+    const range = (ci) => (Array.isArray(ci) && num(ci[0]) && num(ci[1]) ? `${Math.round(ci[0] * 100)}% 到 ${Math.round(ci[1] * 100)}%` : '—');
+    const body = bins.map((b) => `<tr${b.key === 'sure' ? ' class="is-main"' : ''}>
+      <th scope="row">${esc(NBA.CONFIDENCE_ZH[b.key] || b.key)}，${esc(NBA.confidenceRange(b.key))}</th>
+      <td class="t-num">${int(b.n)}</td><td class="t-num">${pct(b.mean_probability)}</td><td class="t-num">${pct(b.accuracy)}</td><td class="t-num pf-conf-range">${range(b.accuracy_wilson_95)}</td></tr>`).join('');
+    const small = bins.some((b) => Number(b.n) < 30);
+    return `<section class="p-section pf-sec" aria-labelledby="pf-conf-h">${head}
+      <div class="p-scroll" data-scroll-label="把握度命中率"><table class="p-table pf-table is-compact">
+        <caption class="sr-only">近 14 天賽前 60 分鐘的預測，依模型看好那一邊的勝率分組</caption>
+        <thead><tr><th scope="col">把握度</th><th scope="col" class="t-num">場次</th><th scope="col" class="t-num">模型說</th><th scope="col" class="t-num">實際猜對</th><th scope="col" class="t-num pf-conf-range">可能範圍</th></tr></thead>
+        <tbody>${body}</tbody></table></div>
+      <p class="p-note pf-notes">兩個百分比越接近，模型說的勝率越可信。${small ? '有些組別不到 30 場，差距可能只是運氣。' : ''}只算近 14 天、賽前 60 分鐘的預測；台彩開盤後，賽事頁的勝率改用分差分佈計算，可能差幾個百分點。</p>
+    </section>`;
+  }
+
   /* --------------------------- 比分誤差 --------------------------- */
 
   function maeSection(final) {
@@ -327,7 +353,7 @@
       ${err}
     </section>` : `<section class="p-section pf-sec"><h2 class="p-h2 pf-h2">機率準不準</h2>
       ${err || '<p class="p-body">還沒有本季評估，也沒有歷史回測資料。回測寫入 model_metrics 後會出現在這裡。</p>'}</section>`;
-    metricsRoot.innerHTML = brierSec + maeSection(final) + (pros.error ? '' : reviewSection(pros.review) + impactSection(pros.impact) + totalSection(pros.impact) + shadowSection(pros.shadow)) + detailsSection(ms);
+    metricsRoot.innerHTML = (pros.error ? '' : confidenceSection(pros.row)) + brierSec + maeSection(final) + (pros.error ? '' : reviewSection(pros.review) + impactSection(pros.impact) + totalSection(pros.impact) + shadowSection(pros.shadow)) + detailsSection(ms);
     metricsRoot.removeAttribute('aria-busy');
     layoutScales();
     // 有任何回測算出模擬報酬率時，頁尾不再說全部沒有證據
@@ -350,6 +376,7 @@
       impact: reports.find((r) => r.key === 'player-impact-shadow-v1') || null,
       review: reports.find((r) => r.key.startsWith('model-review-v1/')) || null,
     };
+    if (!pros.error) NBA.saveHitRates(pros.row);
     obsRoot.innerHTML = hero(pros.row, pros.error);
     obsRoot.removeAttribute('aria-busy');
     renderMetrics(pros, m.status === 'fulfilled' ? m.value.metrics : [], m.status === 'rejected' ? (m.reason?.message || String(m.reason)) : null);

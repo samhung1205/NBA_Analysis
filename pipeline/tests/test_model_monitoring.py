@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from core.production.monitoring import evaluate_snapshot, select_predictions
+from core.production.monitoring import confidence_bins, evaluate_snapshot, select_predictions
 
 TIP = datetime(2026, 10, 21, 0, tzinfo=timezone.utc)
 
@@ -106,6 +106,29 @@ def test_stage_and_unfinished_games_are_not_scored():
         s = snapshot()
         s["games"][0][key] = value
         assert evaluate_snapshot(s)["n_final_games"] == 0
+
+
+def test_confidence_bins_score_the_favored_side():
+    def row(prob, home_won):
+        return ({"home_pts": 100 + home_won, "away_pts": 100 + (not home_won)}, {"home_win_prob": prob})
+
+    rows = [row(.70, True), row(.35, False), row(.20, True),  # 有把握：主隊贏、客隊贏、看好客隊卻輸
+            row(.60, False), row(.45, False),                  # 略偏 0.60（猜錯）、0.55 剛好算略偏（猜對）
+            row(.50, True), row(None, True)]                   # 五五波；沒有機率的不算
+    sure, lean, even = confidence_bins(rows)
+    assert [(b["key"], b["n"], b["hits"]) for b in (sure, lean, even)] == [("sure", 3, 2), ("lean", 2, 1), ("even", 1, 1)]
+    assert sure["accuracy"] == pytest.approx(2 / 3)
+    assert sure["mean_probability"] == pytest.approx((.70 + .65 + .80) / 3)
+    assert sure["accuracy_wilson_95"][0] < 2 / 3 < sure["accuracy_wilson_95"][1]
+    empty = confidence_bins([])[0]
+    assert (empty["n"], empty["accuracy"], empty["accuracy_wilson_95"], empty["mean_probability"]) == (0, None, None, None)
+
+
+def test_confidence_bins_only_on_the_displayed_profile():
+    r = evaluate_snapshot(snapshot())["evaluations"]
+    assert [b["n"] for b in r["final_t60"]["win_logistic"]["confidence_bins"]] == [1, 0, 0]
+    assert "confidence_bins" not in r["latest"]["win_logistic"]
+    assert sum(b["n"] for b in r["final_t60"]["win_logistic"]["confidence_bins"]) == r["final_t60"]["win_logistic"]["n"]
 
 
 def test_bootstrap_and_snapshot_are_deterministic():

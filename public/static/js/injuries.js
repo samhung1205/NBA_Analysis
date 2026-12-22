@@ -49,8 +49,9 @@
     picker.value = date;
     tabs.forEach((t) => t.setAttribute('aria-pressed', String(NBA.tpeDateStr(Number(t.dataset.injTab)) === date)));
     const url = new URL(location.href);
-    if (date === NBA.tpeDateStr(0)) url.searchParams.delete('date'); else url.searchParams.set('date', date);
+    url.searchParams.set('date', date);
     history.replaceState(null, '', url);
+    NBA.setDay(date);
     root.setAttribute('aria-busy', 'true');
     try {
       const d = await NBA.get(`/api/injuries/today?date=${encodeURIComponent(date)}`);
@@ -74,8 +75,7 @@
 
   tabs.forEach((tab) => tab.addEventListener('click', () => load(NBA.tpeDateStr(Number(tab.dataset.injTab)))));
   picker.addEventListener('change', () => picker.value && load(picker.value));
-  root.addEventListener('click', (ev) => { if (ev.target.closest('[data-retry]')) load(picker.value || NBA.tpeDateStr(0)); });
+  root.addEventListener('click', (ev) => { if (ev.target.closest('[data-retry]')) load(picker.value || NBA.knownDefaultDay()); });
 
-  const q = new URLSearchParams(location.search).get('date');
-  load(q && /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : NBA.tpeDateStr(0));
+  load(NBA.urlDay() || NBA.knownDefaultDay());
 })();

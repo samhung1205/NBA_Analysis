@@ -34,6 +34,7 @@
     sort: SORTS.some(([k]) => k === params.get('sort')) ? params.get('sort') : 'time',
     open: new Map(), // game id → 使用者手動展開 / 收合；同一天重新載入時保留
     loadSeq: 0,
+    narrow: false, // 手機寬度：一律先收合，第一個畫面才看得到多場預測
     loaded: false, // 第一次載入沿用網址的 ?cat=；之後換日期回到「全部」
   };
 
@@ -41,23 +42,25 @@
   const legend = () => {
     if (!legendEl) return;
     legendEl.innerHTML = `有把握是勝率 ${Math.round(NBA.PROB_SURE * 100)}% 以上，五五波是不到 ${Math.round(NBA.PROB_LEAN * 100)}%。`
-      + `${AUTO_OPEN_MAX} 場以內自動展開，超過就先收合。模型過線是指模型機率高過台彩賠率的損益兩平點，不是下注建議；`
+      + `${state.narrow ? '點一場展開比較。' : `${AUTO_OPEN_MAX} 場以內自動展開，超過就先收合。`}`
+      + '猜對、猜錯是拿賽前看好的一邊和賽果比。模型過線是指模型機率高過台彩賠率的損益兩平點，不是下注建議；'
       + `能不能下、能下多少只看<a href="/decision${state.date ? `?date=${encodeURIComponent(state.date)}` : ''}">決策中心</a>。`;
   };
 
   /* ----------------------------- 日期 ----------------------------- */
   const offsetOf = (date) => {
-    for (let i = 0; i <= 2; i++) if (NBA.tpeDateStr(i) === date) return i;
+    for (let i = -1; i <= 2; i++) if (NBA.tpeDateStr(i) === date) return i;
     return null;
   };
+  const DAY_WORDS = { '-1': '昨天', 0: '今天', 1: '明天', 2: '後天' };
   const md = (date) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
-  const dayWord = (date) => (['今天', '明天', '後天'][offsetOf(date)] ?? md(date));
+  const dayWord = (date) => DAY_WORDS[offsetOf(date)] ?? md(date);
 
   function syncDate() {
     tabs.forEach((t) => {
       const d = NBA.tpeDateStr(Number(t.dataset.dayTab));
       const on = d === state.date;
-      const word = ['今天', '明天', '後天'][Number(t.dataset.dayTab)];
+      const word = DAY_WORDS[t.dataset.dayTab];
       const count = on && state.ready ? `<span class="gp-day-n">${state.games.length} 場</span>` : '';
       t.innerHTML = `${word} <span class="p-num">${md(d)}</span>${count}`;
       t.setAttribute('aria-pressed', String(on));
@@ -68,6 +71,7 @@
   function syncUrl() {
     const url = new URL(location.href);
     url.searchParams.set('date', state.date);
+    NBA.setDay(state.date);
     if (state.cat === 'all') url.searchParams.delete('cat'); else url.searchParams.set('cat', state.cat);
     if (state.sort === 'time') url.searchParams.delete('sort'); else url.searchParams.set('sort', state.sort);
     if (url.href !== location.href) history.replaceState(history.state, '', url);
@@ -97,32 +101,47 @@
     }
     return list;
   }
-  const isOpen = (g) => (state.open.has(g.id) ? state.open.get(g.id) : state.games.length <= AUTO_OPEN_MAX);
+  const isOpen = (g) => (state.open.has(g.id) ? state.open.get(g.id) : !state.narrow && state.games.length <= AUTO_OPEN_MAX);
 
   /* ----------------------------- 大標 ----------------------------- */
-  function renderHero() {
-    const word = dayWord(state.date);
-    const h = NBA.homeHeadline(state.games, word);
-    const [first, ...rest] = h.text.split('，');
-    const second = esc(rest.join('，'));
-    headlineEl.innerHTML = rest.length ? `${esc(first)}，<br>${second}` : esc(first);
+  /** 大標第二段起不在隊名或數字中間斷行；第一段（日期、場數）自成一行 */
+  function headlineHtml(text) {
+    const parts = text.split('，').map((x, i, all) => `<span class="gp-h-part">${esc(x)}${i < all.length - 1 ? '，' : ''}</span>`);
+    return parts.length > 1 ? `${parts[0]}<br>${parts.slice(1).join('')}` : parts[0];
+  }
 
+  /** 台彩那一句：過線數放在這裡，不當大標 */
+  function marketText(h) {
     const open = state.games.filter((g) => g.status === 'scheduled');
     const fetched = open.flatMap((g) => NBA.twMarkets(g).map((m) => m.odds_fetched_at)).filter(Boolean).sort();
-    const oldest = fetched.length ? NBA.tpe(fetched[0]) : null;
-    const syncLink = `<a href="/decision?date=${encodeURIComponent(state.date)}">下注前先同步</a>`;
-    const sure = state.games.filter((g) => catOf(g) === 'sure').length;
-    const sureText = sure ? `先看模型有把握的 ${sure} 場。` : `模型這天沒有勝率 ${Math.round(NBA.PROB_SURE * 100)}% 以上的場次。`;
-    const lede = {
-      crossing: `模型過線，是指模型機率高過台彩賠率的損益兩平點，還要國際盤也支持才可下，以決策中心為準。其他 ${h.n - h.m} 個照目前賠率計算，期望值都沒有大於 0。`
-        + `最舊的賠率是 ${esc(oldest)} 抓的，${syncLink}。`,
-      no_crossing: `照目前台彩賠率計算，${h.n} 個選項的期望值都沒有大於 0。最舊的賠率是 ${esc(oldest)} 抓的，${syncLink}。`,
-      no_odds: `${sureText}開盤後，會標出模型過線的選項。`,
-      not_priced: `台彩已有盤口，定價還沒算完。${sureText}`,
-      all_started: '比賽開始後，不再跟台彩賠率比較。',
-      no_games: '可以換一天看看。',
-    }[h.kind];
-    ledeEl.innerHTML = lede || '';
+    const sync = fetched.length
+      ? `最舊的賠率是 ${esc(NBA.tpe(fetched[0]))} 抓的，<a href="/decision?date=${encodeURIComponent(state.date)}">下注前先同步</a>。` : '';
+    return {
+      crossing: `台彩 ${h.n} 個選項有 ${h.m} 個模型過線。${sync}`,
+      no_crossing: `台彩 ${h.n} 個選項，模型都沒有過線。${sync}`,
+      no_odds: '台彩還沒開盤。',
+      not_priced: '台彩已有盤口，定價還沒算完。',
+    }[h.market] || '';
+  }
+
+  function renderHero() {
+    const h = NBA.homeHeadline(state.games, dayWord(state.date));
+    headlineEl.innerHTML = headlineHtml(h.text);
+
+    const sure = state.games.filter((g) => g.status === 'scheduled' && catOf(g) === 'sure').length;
+    const line = Math.round(NBA.PROB_SURE * 100);
+    const done = h.record.n && h.kind !== 'finished' ? `已結束的 ${h.record.n} 場猜對 ${h.record.hits} 場。` : '';
+    let lede = '';
+    if (h.kind === 'pick') {
+      const { game, fav } = h.pick;
+      const other = NBA.teamShort(game[fav.side === 'home' ? 'away' : 'home']);
+      lede = `對${esc(other)}，${esc(NBA.tpe(game.date_utc, false))} 開賽。${sure ? `勝率 ${line}% 以上的有 ${sure} 場。` : `沒有勝率 ${line}% 以上的場次。`}`;
+    } else if (h.kind === 'even') lede = `勝率最高的是${esc(NBA.teamShort(h.pick.fav.team))} ${pctFmt(h.pick.fav.prob)}。`;
+    else if (h.kind === 'finished') {
+      lede = `${h.record.n < state.games.length ? `有賽前預測的是 ${h.record.n} 場。` : ''}一天的場數很少，準不準要看<a href="/performance">模型戰績</a>。`;
+    } else if (h.kind === 'started') lede = '比賽開始後，不再跟台彩賠率比較。';
+    else if (h.kind === 'no_games') lede = '可以換一天看看。';
+    ledeEl.innerHTML = lede + done + marketText(h);
   }
 
   /* ----------------------------- 工具列 ----------------------------- */
@@ -149,7 +168,10 @@
   const fixed1 = (v) => (v == null ? '—' : Number(v).toFixed(1));
 
   function pickCell(g) {
-    if (g.status !== 'scheduled') return `<span class="gr-muted">${esc(STATUS_TEXT[g.status] || g.status)}</span>`;
+    if (g.status !== 'scheduled') {
+      const result = { hit: '猜對', miss: '猜錯' }[NBA.pickResult(g)];
+      return `<span class="gr-muted">${esc(STATUS_TEXT[g.status] || g.status)}${result ? '，' : ''}</span>${result ? `<strong class="gr-result is-${NBA.pickResult(g)}">${result}</strong>` : ''}`;
+    }
     if (NBA.hasTwPricing(g)) {
       // 與「模型過線」分類同一範圍（含上半場獨贏），取 ev_per_unit 最大的一個
       const crossing = NBA.marketRows(g, { includeH1Ml: true }).filter((r) => NBA.isCrossing(r.outcome));
@@ -164,6 +186,13 @@
     return `<span class="gr-muted">${raw ? '尚未定價' : '未開盤'}</span>`;
   }
 
+  /** 比分是預測還是實際：每一列都寫，已開賽的再附上賽前預測。桌機寫在比分正下方，手機寫在時間下方 */
+  function scoreKind(g, pred, actual) {
+    if (!actual) return { word: pred ? '預測' : '', note: '' };
+    return { word: g.status === 'live' ? '目前' : '實際',
+      note: pred ? `賽前預測 <span class="p-num">${NBA.wholeScore(pred.away)}:${NBA.wholeScore(pred.home)}</span>` : '' };
+  }
+
   function collapsedRow(g, showTime) {
     const fav = NBA.favorite(g);
     const pred = NBA.predictedScore(g);
@@ -173,6 +202,7 @@
     const lead = NBA.scoreLead(sc, fav, actual);
     const isLead = (side) => lead === side || lead === 'both';
     const num = (v) => (v == null ? '—' : String(actual ? v : NBA.wholeScore(v)));
+    const kind = scoreKind(g, pred, actual);
     let bar = '';
     if (fav) {
       const w = (fav.prob - 0.5) * 100;
@@ -182,16 +212,18 @@
     return `
       <button type="button" class="gr-row" aria-expanded="false" data-toggle="${g.id}">
         <span class="gr-time p-num">${showTime ? NBA.tpe(g.date_utc, false) : ''}</span>
+        ${kind.word ? `<span class="gr-kind-t">${kind.word}</span>` : ''}
         <span class="gr-teams">
           <span class="gr-name gr-name-away${isLead('away') ? ' is-lead' : ''}">${esc(NBA.teamShort(g.away))}</span>
           <span class="gr-num${isLead('away') ? ' is-lead' : ''}">${num(sc?.away)}</span>
           <span class="gr-sep p-num" aria-hidden="true">:</span>
           <span class="gr-num gr-num-home${isLead('home') ? ' is-lead' : ''}">${num(sc?.home)}</span>
-          <span class="gr-name${isLead('home') ? ' is-lead' : ''}">${esc(NBA.teamShort(g.home))}</span>
+          <span class="gr-name gr-name-home${isLead('home') ? ' is-lead' : ''}">${esc(NBA.teamShort(g.home))}</span>
+          ${kind.word ? `<span class="gr-kind">${[kind.word, kind.note].filter(Boolean).join('，')}</span>` : ''}
         </span>
         <span class="gr-lean" aria-hidden="true"><span class="gr-lean-axis"></span>${bar}</span>
         <span class="gr-fav">${fav ? `<span>${esc(NBA.teamShort(fav.team))}</span> <span class="p-num">${pctFmt(fav.prob)}</span>` : '<span class="gr-muted">還沒有預測</span>'}</span>
-        <span class="gr-pick">${pickCell(g)}</span>
+        <span class="gr-pick">${kind.note ? `<span class="gr-kind-n">${kind.note}</span>` : ''}${pickCell(g)}</span>
         ${chevron(false)}
       </button>`;
   }
@@ -214,7 +246,7 @@
         <span class="gr-big${isLead(side) ? ' is-lead' : ''}">${bigScore(sc?.[side], actual)}</span>
       </div>`;
     const state = actual || g.status !== 'scheduled'
-      ? `<p class="gr-state">${esc(STATUS_TEXT[g.status] || g.status)}${pred ? `　預測 <span class="p-num">${fixed1(pred.away)} : ${fixed1(pred.home)}</span>` : ''}</p>`
+      ? `<p class="gr-state">${actual ? (g.status === 'live' ? '目前比分' : '實際比分') : esc(STATUS_TEXT[g.status] || g.status)}${pred ? `，賽前預測 <span class="p-num">${fixed1(pred.away)} : ${fixed1(pred.home)}</span>` : ''}</p>`
       : (pred ? '<p class="gr-state">預測比分</p>' : '');
     let prob = '';
     if (fav) {
@@ -289,7 +321,7 @@
       return `<article class="gr${open ? ' is-open' : ''}" data-game-id="${g.id}">${open ? openRow(g) : collapsedRow(g, showTime)}</article>`;
     }).join('');
     const header = list.length && !isOpen(list[0])
-      ? `<div class="gr-row gr-hd" aria-hidden="true"><span>時間</span><span class="gr-teams"><span>客隊</span><span class="gr-hd-score">預測比分</span><span>主隊</span></span><span class="gr-hd-lean">勝率偏向哪一邊</span><span>模型看好</span><span class="gr-pick">模型過線選項</span></div>`
+      ? `<div class="gr-row gr-hd" aria-hidden="true"><span>時間</span><span class="gr-teams"><span>客隊</span><span class="gr-hd-score">比分</span><span>主隊</span></span><span class="gr-hd-lean">勝率偏向哪一邊</span><span>模型看好</span><span class="gr-pick">${list.some((g) => g.status === 'scheduled') ? '模型過線選項' : '賽果'}</span></div>`
       : '';
     listEl.innerHTML = header + rows;
     if (focusId != null) listEl.querySelector(`[data-toggle="${CSS.escape(String(focusId))}"]`)?.focus();
@@ -348,6 +380,7 @@
   /** keep：同一天重新載入時保留使用者已展開的列 */
   async function load(date, { keep = false, games = null } = {}) {
     const seq = ++state.loadSeq;
+    state.narrow = listEl.clientWidth <= 600;
     if (!keep || date !== state.date) state.open = new Map();
     if (state.loaded && date !== state.date) state.cat = 'all';
     showLoading(date);
@@ -376,9 +409,8 @@
     } catch (e) {
       return showError(today, e);
     }
-    const active = list.some((g) => g.status === 'scheduled' || g.status === 'live');
-    if (active) return load(today, { games: list });
-    return load(NBA.tpeDateStr(1));
+    const day = NBA.defaultDay(list);
+    return day === today ? load(today, { games: list }) : load(day);
   }
 
   /* ----------------------------- 模型近況 ----------------------------- */
@@ -387,23 +419,25 @@
     try {
       const d = await NBA.get('/api/metrics/prospective');
       const row = (d.reports || []).find((r) => r.key === 'prospective-model-v1');
+      NBA.saveHitRates(row);
       const wl = row?.report?.evaluations?.final_t60?.win_logistic;
       const verdict = NBA.modelVerdict(wl);
       if (!verdict) { modelEl.hidden = true; return; }
       const say = {
         worse: '命中率不到一半，模型沒有比擲硬幣準，請保守看待。',
-        slight: '只比亂猜好一點，請保守看待。',
-        better: `命中率可能落在 ${pctFmt(wl.accuracy_wilson_95[0])} 到 ${pctFmt(wl.accuracy_wilson_95[1])}。`,
+        slight: '只比擲硬幣好一點，請保守看待。',
+        better: `可能落在 ${Math.round(wl.accuracy_wilson_95[0] * 100)}% 到 ${Math.round(wl.accuracy_wilson_95[1] * 100)}% 之間。`,
       }[verdict];
       const brier = wl.brier != null
         ? `機率評分 Brier <span class="p-num">${NBA.fixed(wl.brier, 3)}</span>，擲硬幣是 <span class="p-num">${NBA.fixed(wl.constant_50_brier ?? 0.25, 3)}</span>。`
         : '';
       modelEl.innerHTML = `
         <h2 id="model-recent-title" class="gp-model-title">模型最近準不準</h2>
-        <p class="gp-model-big"><span class="gp-model-pct p-num">${pctFmt(wl.accuracy)}</span><span>近 ${esc(wl.n)} 場命中率</span></p>
-        <p class="p-note">${brier}${say}</p>
+        <p class="gp-model-big"><span class="gp-model-pct p-num">${pctFmt(wl.accuracy)}</span><span>近 ${esc(wl.n)} 場命中率<span class="gp-model-comma">，</span></span></p>
+        <p class="p-note gp-model-say">${say}</p>
+        ${brier ? `<p class="p-note gp-model-brier">${brier}</p>` : ''}
         ${row.stale ? `<p class="p-note">${NBA.alertTag('過期')} 報告更新於 ${esc(NBA.tpe(row.generated_at))}，可能不是最新。</p>` : ''}
-        <p class="p-note"><a href="/performance">看模型戰績</a></p>`;
+        <p class="p-note gp-model-link"><a href="/performance">看模型戰績</a></p>`;
       modelEl.hidden = false;
     } catch {
       modelEl.hidden = true;

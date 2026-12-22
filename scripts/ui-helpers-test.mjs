@@ -7,7 +7,10 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 
 const src = await readFile(new URL('../public/static/js/common.js', import.meta.url), 'utf8')
-const ctx = { window: {}, document: { addEventListener() {} }, location: { origin: 'http://x', pathname: '/', search: '' }, console, URL, URLSearchParams }
+const storage = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) } }
+const navLinks = ['/', '/decision', '/injuries', '/performance', '/ledger'].map((href) => ({ href, getAttribute() { return this.href }, setAttribute(_, v) { this.href = v } }))
+const localStorage = storage()
+const ctx = { window: { localStorage, sessionStorage: storage() }, localStorage, document: { addEventListener() {}, querySelectorAll: () => navLinks }, location: { origin: 'http://x', pathname: '/', search: '' }, console, URL, URLSearchParams }
 vm.createContext(ctx)
 vm.runInContext(src, ctx)
 const NBA = ctx.window.NBA
@@ -124,19 +127,70 @@ test('預測沒有盤口時，即使五五波也先檢查「沒有預測」', ()
 })
 
 console.log('\n▌首頁大標（SPEC §5.2）')
-test('沒有比賽、沒有盤口、有盤口沒過線、有過線', () => {
+test('先講最看好的一場與勝率；過線數不當大標，只留給說明句', () => {
   assert.equal(NBA.homeHeadline([], '今天').text, '這天沒有比賽')
-  assert.equal(NBA.homeHeadline([game(), game()], '明天').text, '明天 2 場，台彩還沒開盤')
-  const none = [market('ml', [outcome('home'), outcome('away')]), market('total', [outcome('over'), outcome('under')])]
-  assert.equal(NBA.homeHeadline([game({ markets: none })], '今天').text, '今天 4 個選項，模型都沒有過線')
-  const one = [market('ml', [outcome('home', { edge_vs_fair: 0.05, ev_per_unit: -0.01 }), outcome('away')]),
+  const one = [market('ml', [outcome('home', { model_prob: 0.6, edge_vs_fair: 0.05, ev_per_unit: -0.01 }), outcome('away')]),
     market('total', [outcome('over', { ev_per_unit: 0.03 }), outcome('under')])]
-  deq({ ...NBA.homeHeadline([game({ markets: one }), game()], '今天') },
-    { kind: 'crossing', text: '今天 4 個選項，1 個模型過線', n: 4, m: 1 })
+  const h = NBA.homeHeadline([game({ markets: one }), game({ hwp: 0.306 })], '明天')
+  assert.equal(h.text, '明天 2 場，最看好馬刺，勝率 69.4%')
+  deq([h.kind, h.market, h.n, h.m], ['pick', 'crossing', 4, 1])
+  assert.equal(h.pick.fav.side, 'away')
 })
-test('有台彩原始盤口但尚未定價時不說「還沒開盤」；全部開賽另行說明', () => {
-  assert.equal(NBA.homeHeadline([game({ twsport: { ml: { home_odds: 1.8 } } })], '今天').kind, 'not_priced')
-  assert.equal(NBA.homeHeadline([game({ status: 'final' })], '今天').kind, 'all_started')
+test('沒有台彩盤口也照樣有大標；都不到 55% 說五五波；沒有預測另行說明', () => {
+  const h = NBA.homeHeadline([game({ hwp: 0.6 })], '今天')
+  deq([h.text, h.market], ['今天 1 場，最看好騎士，勝率 60.0%', 'no_odds'])
+  assert.equal(NBA.homeHeadline([game({ hwp: 0.53 }), game({ hwp: 0.48 })], '今天').text, '今天 2 場，都接近五五波')
+  assert.equal(NBA.homeHeadline([game({ pred: false })], '後天').text, '後天 1 場，還沒有模型預測')
+  assert.equal(NBA.homeHeadline([game({ twsport: { ml: { home_odds: 1.8 } } })], '今天').market, 'not_priced')
+})
+test('已開賽的比賽不當最看好的一場；都結束了改說猜對幾場', () => {
+  const fin = (hwp, home, away) => ({ ...game({ hwp, status: 'final' }), score: { home, away } })
+  const mixed = NBA.homeHeadline([fin(0.9, 100, 90), game({ hwp: 0.6 })], '今天')
+  assert.equal(mixed.text, '今天 2 場，最看好騎士，勝率 60.0%')
+  deq(mixed.record, { n: 1, hits: 1 })
+  const all = [fin(0.7, 110, 100), fin(0.3, 110, 100), { ...game({ pred: false, status: 'final' }), score: { home: 1, away: 0 } }]
+  const h = NBA.homeHeadline(all, '昨天')
+  deq([h.kind, h.text, h.record.n], ['finished', '昨天 3 場，模型猜對 1 場', 2])
+  assert.equal(NBA.homeHeadline([{ ...game({ status: 'live' }), score: { home: 5, away: 9 } }], '今天').text, '今天 1 場，都已開賽或結束')
+})
+test('猜對／猜錯只給已結束且有預測、有比分的比賽', () => {
+  const g = (status, hwp, home, away) => ({ ...game({ hwp, status }), score: { home, away } })
+  assert.equal(NBA.pickResult(g('final', 0.7, 110, 100)), 'hit')
+  assert.equal(NBA.pickResult(g('final', 0.7, 100, 110)), 'miss')
+  assert.equal(NBA.pickResult(g('live', 0.7, 110, 100)), null)
+  assert.equal(NBA.pickResult(g('final', 0.7, null, null)), null)
+  assert.equal(NBA.gameHeadline(g('final', 0.7, 100, 110)), '馬刺贏 10 分，模型賽前看好騎士，猜錯。')
+})
+
+console.log('\n▌跨頁日期')
+test('今天都打完或沒有比賽就看明天；傷病頁沿用同一個結果', () => {
+  const [today, tomorrow] = [NBA.tpeDateStr(0), NBA.tpeDateStr(1)]
+  assert.equal(NBA.knownDefaultDay(), today)
+  assert.equal(NBA.defaultDay([{ status: 'final' }, { status: 'live' }]), today)
+  assert.equal(NBA.defaultDay([{ game_status: 'scheduled' }]), today)
+  assert.equal(NBA.defaultDay([{ game_status: 'final' }, { game_status: 'postponed' }]), tomorrow)
+  assert.equal(NBA.knownDefaultDay(), tomorrow)
+  localStorage.setItem(NBA.DEFAULT_DAY_KEY, JSON.stringify({ today: '2020-01-01', day: '2020-01-02' }))
+  assert.equal(NBA.knownDefaultDay(), today) // 前一天留下的判斷不沿用
+})
+test('導覽的賽事、決策、傷病帶著正在看的日期；過去的日期不帶', () => {
+  const tomorrow = NBA.tpeDateStr(1)
+  NBA.setDay(tomorrow)
+  deq(navLinks.map((a) => a.href), [`/?date=${tomorrow}`, `/decision?date=${tomorrow}`, `/injuries?date=${tomorrow}`, '/performance', '/ledger'])
+  NBA.setDay(NBA.tpeDateStr(-1))
+  deq(navLinks.map((a) => a.href), ['/', '/decision', '/injuries', '/performance', '/ledger'])
+})
+
+console.log('\n▌把握度命中率')
+test('只顯示報告裡同一組的數字；沒有資料或過期就不寫', () => {
+  const bins = [{ key: 'sure', n: 42, hits: 29, accuracy: 29 / 42 }, { key: 'lean', n: 12, hits: 7, accuracy: 7 / 12 }, { key: 'even', n: 0, hits: 0, accuracy: null }]
+  assert.equal(NBA.hitRateText(0.694, bins), '近 14 天，勝率 65% 以上的預測有 42 場，猜對 29 場（69.0%）。')
+  assert.match(NBA.hitRateText(0.6, bins), /12 場，猜對 7 場（58\.3%），場數還少。$/)
+  assert.equal(NBA.hitRateText(0.52, bins), ''); assert.equal(NBA.hitRateText(0.7, null), '')
+  const row = (at, o = {}) => ({ generated_at: at, report: { evaluations: { final_t60: { win_logistic: { confidence_bins: bins } } } }, ...o })
+  NBA.saveHitRates(row(new Date().toISOString())); assert.equal(NBA.readHitRates().length, 3)
+  NBA.saveHitRates(row(new Date(Date.now() - 25 * 3600e3).toISOString())); assert.equal(NBA.readHitRates(), null)
+  NBA.saveHitRates(row(new Date().toISOString(), { stale: true })); assert.equal(NBA.readHitRates(), null)
 })
 
 console.log('\n▌其他')
@@ -161,7 +215,7 @@ test('單場大標依序：已開賽或結束 → 沒預測 → 沒台彩定價 
   const finNoPred = { ...game({ pred: false, status: 'final' }), score: { home: 112, away: 105 } }
   assert.equal(NBA.matchupHeadline(finNoPred).text, '騎士贏 7 分，這場沒有模型預測')
   const fin = { ...game({ hwp: 0.3, status: 'final' }), score: { home: 101, away: 110 } }
-  deq({ ...NBA.matchupHeadline(fin) }, { line1: '馬刺贏 9 分', pre: '模型賽前看好馬刺，結果相符', mark: '', post: '', text: '馬刺贏 9 分，模型賽前看好馬刺，結果相符' })
+  deq({ ...NBA.matchupHeadline(fin) }, { line1: '馬刺贏 9 分', pre: '模型賽前看好馬刺，猜對', mark: '', post: '', text: '馬刺贏 9 分，模型賽前看好馬刺，猜對' })
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.7 })).text, '模型看好騎士，台彩還沒開盤')
   // 勝率看好馬刺、預測比分卻是騎士領先：以勝率為準，大標不寫分差（phase-8 SPEC §8.2）
   assert.equal(NBA.matchupHeadline(game({ hwp: 0.3 })).text, '模型看好馬刺，台彩還沒開盤')
@@ -347,6 +401,9 @@ test('帳本大標：未設定資金 → 沒注單 → 只有待結算 → 已�
   assert.equal(t(br, perf({ n_bets: 2, pending: 2 }), 3, 3), '3 筆待結算，還沒有結算結果')
   assert.equal(t(br, perf({ n_bets: 3, pending: 3 }), 3, 2), '2 筆待結算，結算結果約一分鐘內更新')
   assert.equal(NBA.ledgerHeadline(br, null, 3).kind, 'computing')
+  // 剛有異動時不顯示舊資金
+  assert.equal(t({ ...br, summary_state: { status: 'recalculation_pending' } }, perf(), 0), '還沒有注單，資金摘要還在計算')
+  deq(['current', 'recalculation_pending', 'stale', 'not_materialized'].map((status) => NBA.bankrollCurrent({ summary_state: { status } })), [true, false, false, false])
 })
 test('已結算不到 30 筆固定提醒；作廢的結果不算已結算', () => {
   assert.equal(NBA.smallSampleText({ wins: 2, losses: 1, pushes: 0, voids: 5 }), '3 筆太少，還看不出策略好壞')

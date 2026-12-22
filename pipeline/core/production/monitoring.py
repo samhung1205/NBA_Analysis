@@ -120,6 +120,28 @@ def _win_metrics(rows):
             "constant_50_brier": .25, "calibration_bins": bins}
 
 
+# 與網站的把握度分類同一組門檻（public/static/js/common.js 的 PROB_SURE / PROB_LEAN）
+CONFIDENCE_GROUPS = (("sure", .65, 1.0), ("lean", .55, .65), ("even", .5, .55))
+
+
+def confidence_bins(rows):
+    """看好那一邊的勝率分三組，各組實際猜對多少；只供顯示，不用來校正或調參。"""
+    picks = []
+    for g, p in rows:
+        prob = p.get("home_win_prob")
+        if _finite(prob) and 0 < prob < 1:
+            home = prob >= .5
+            picks.append((prob if home else 1 - prob, home == (g["home_pts"] > g["away_pts"])))
+    out = []
+    for key, lo, hi in CONFIDENCE_GROUPS:
+        group = [(prob, hit) for prob, hit in picks if lo <= prob and (prob < hi or hi == 1.0)]
+        n, hits = len(group), sum(hit for _, hit in group)
+        out.append({"key": key, "range": [lo, hi], "n": n, "hits": hits,
+                    "accuracy": hits / n if n else None, "accuracy_wilson_95": _wilson(hits, n),
+                    "mean_probability": sum(prob for prob, _ in group) / n if n else None})
+    return out
+
+
 def _regression_metrics(rows, target):
     values, preds, days, covered = [], [], [], {80: [], 95: []}
     for g, p in rows:
@@ -191,6 +213,9 @@ def evaluate_snapshot(snapshot):
             "excluded_prediction_rows": excluded,
             "quality_flags": dict(Counter(f for g, p in rows for f in p["features_json"].get("data_quality", {}).get("flags", []))),
             "by_artifact": {v: score_rows(rr) for v, rr in sorted(by_artifact.items())}}
+        # 網站只用賽前 60 分鐘這一組；其他時點不重複存，報告大小才不會多三倍
+        if mode == "final_t60" and rows and out["evaluations"][mode]["win_logistic"]["n"]:
+            out["evaluations"][mode]["win_logistic"]["confidence_bins"] = confidence_bins(rows)
     # 附帶原始彙總供人工檢視；不由缺漏盤口 / 空 paper ledger 推算 ROI。
     for key in ("window_utc", "odds", "paper", "paper_bets", "health"):
         out[key] = snapshot.get(key, [])

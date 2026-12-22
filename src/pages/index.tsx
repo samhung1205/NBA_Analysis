@@ -26,6 +26,7 @@ pages.get('/', (c) => {
       <div class="gp-hero">
         <div class="gp-hero-main">
           <div class="gp-days" role="group" aria-label="日期">
+            <button type="button" class="p-btn" data-day-tab="-1" aria-pressed="false">昨天</button>
             <button type="button" class="p-btn" data-day-tab="0" aria-pressed="false">今天</button>
             <button type="button" class="p-btn" data-day-tab="1" aria-pressed="false">明天</button>
             <button type="button" class="p-btn" data-day-tab="2" aria-pressed="false">後天</button>
@@ -41,7 +42,7 @@ pages.get('/', (c) => {
         <div class="p-placeholder" aria-hidden="true"><span></span><span></span><span></span></div>
       </div>
       <p class="p-note gp-legend">
-        有把握是勝率 65% 以上，五五波是不到 55%。3 場以內自動展開，超過就先收合。
+        有把握是勝率 65% 以上，五五波是不到 55%。
         模型過線是指模型機率高過台彩賠率的損益兩平點，不是下注建議；能不能下、能下多少只看<a href="/decision">決策中心</a>。
       </p>
     </section>,

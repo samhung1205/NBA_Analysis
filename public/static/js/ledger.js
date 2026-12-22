@@ -80,9 +80,12 @@
       ${stat('報酬率', num(p.actual_yield) ? esc(NBA.signedPct(p.actual_yield, 1)) : '—')}
     </dl>` : '';
     const state = $('ledger-state');
-    const pendingState = bankroll?.summary_state && bankroll.summary_state.status !== 'current';
+    const pendingState = !!bankroll && !NBA.bankrollCurrent(bankroll);
     state.hidden = !pendingState;
-    state.innerHTML = pendingState ? `${NBA.alertTag('更新中')} 剛有異動，約一分鐘內更新。` : '';
+    state.innerHTML = !pendingState ? '' : bankroll.summary_state.status === 'stale'
+      ? `${NBA.alertTag('過期')} 資金摘要超過 10 分鐘沒有更新，更新前不顯示額度。`
+      : `${NBA.alertTag('更新中')} 剛有異動，約一分鐘內更新。`;
+    watchRecalc(pendingState);
     $('ledger-headline').closest('.lg-hero-main').querySelector('.lg-note')?.remove();
     if (p && h.kind === 'settled') {
       $('ledger-stats').insertAdjacentHTML('afterend', `<p class="p-note lg-note">你的實際下注紀錄，不是模型策略的成績（可能包含手動、超額確認或舊版注單）。</p>`);
@@ -104,11 +107,31 @@
     const used = Number(s.daily_risk_used_fraction);
     const cap = Number(s.daily_risk_cap_fraction);
     const share = Number.isFinite(used) && cap > 0 ? Math.min(1, Math.max(0, used / cap)) : 0;
+    const day = !bankroll.summary_betting_day || bankroll.summary_betting_day === NBA.tpeDateStr(0) ? '今日' : `${md(bankroll.summary_betting_day)} `;
+    // 剛有異動或太久沒更新：舊的可用資金、剩餘額度、未結算都不是有效數字，和決策中心一樣改成「—」
+    const valid = NBA.bankrollCurrent(bankroll);
+    const usedText = `${day}已用 ${NBA.pct(used, 2)}${valid ? '' : `，上限 ${NBA.pct(cap, 0)}（上次計算）`}`;
     summaryEl.innerHTML = `
       <h2 class="lg-cap-label">可用資金</h2>
-      <p class="lg-cap-big"><span class="lg-cap-num p-num">${NBA.wholeAmount(s.available_bankroll)}</span> <span class="lg-cap-unit">${cur() === 'TWD' ? '元' : esc(cur())}</span></p>
-      <div class="dc-meter" role="img" aria-label="${esc(`這個投注日已用 ${NBA.pct(used, 2)}，上限 ${NBA.pct(cap, 0)}`)}"><span style="width:${(share * 100).toFixed(1)}%"></span></div>
-      <div class="dc-cap-foot"><span>${esc(!bankroll.summary_betting_day || bankroll.summary_betting_day === NBA.tpeDateStr(0) ? '今日' : md(bankroll.summary_betting_day) + ' ')}已用 ${NBA.pct(used, 2)}，額度剩 ${esc(yuan(s.remaining_risk_budget_amount))}</span><span>未結算 ${esc(yuan(s.committed_open_stake))}</span></div>`;
+      <p class="lg-cap-big"><span class="lg-cap-num p-num">${valid ? NBA.wholeAmount(s.available_bankroll) : '—'}</span> <span class="lg-cap-unit">${!valid ? '重新計算中，更新前不顯示' : cur() === 'TWD' ? '元' : esc(cur())}</span></p>
+      <div class="dc-meter" role="img" aria-label="${esc(`這個投注日已用 ${NBA.pct(used, 2)}，上限 ${NBA.pct(cap, 0)}${valid ? '' : '（上次計算）'}`)}"><span style="width:${(share * 100).toFixed(1)}%"></span></div>
+      <div class="dc-cap-foot"><span>${esc(usedText)}${valid ? `，額度剩 ${esc(yuan(s.remaining_risk_budget_amount))}` : ''}</span>${valid ? `<span>未結算 ${esc(yuan(s.committed_open_stake))}</span>` : ''}</div>`;
+  }
+
+  /** 重新計算期間每分鐘讀一次資金摘要，算完就停；最多 10 次，只更新大標與額度，不動注單和填到一半的表單 */
+  let recalcTimer = null;
+  let recalcTries = 0;
+  function watchRecalc(pending) {
+    clearTimeout(recalcTimer);
+    if (!pending) { recalcTries = 0; return; }
+    if (recalcTries >= 10) return;
+    recalcTimer = setTimeout(async () => {
+      if (document.visibilityState !== 'visible') { watchRecalc(true); return; }
+      recalcTries += 1;
+      try { bankroll = await NBA.get('/api/bankroll'); } catch { /* 讀不到就維持「—」，下一分鐘再試 */ }
+      renderHero();
+      renderSummary();
+    }, 60000);
   }
 
   function renderCounts() {

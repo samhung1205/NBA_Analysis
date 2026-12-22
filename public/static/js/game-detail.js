@@ -64,9 +64,10 @@
         <span class="gd-team-name">${esc(NBA.teamName(g[side]))}</span>
         <span class="gd-big" ${sc?.[side] == null ? '' : `aria-label="${actual ? '比分' : '預測'} ${esc(bigNum(sc[side], actual))}"`}>${esc(bigNum(sc?.[side], actual))}</span>
       </div>`;
-    const sub = actual && pred
-      ? `<p class="gd-sub">賽前預測 <span class="p-num">${fixed1(pred.away)} : ${fixed1(pred.home)}</span></p>`
-      : !actual && pred ? '<p class="gd-sub sr-only">以上是預測比分</p>' : '';
+    // 比分上方一定寫明是預測還是實際（首頁比賽列用同一組字）
+    const kind = actual ? (g.status === 'live' ? '目前比分' : '實際比分') : pred ? '預測比分' : '';
+    const sub = kind ? `<p class="gd-sub"><strong>${kind}</strong>${actual && pred
+      ? `，賽前預測 <span class="p-num">${fixed1(pred.away)} : ${fixed1(pred.home)}</span>` : ''}</p>` : '';
     let prob = '<p class="p-note">還沒有模型預測，所以沒有勝率。</p>';
     if (fav) {
       const ap = 1 - fav.homeProb;
@@ -80,9 +81,10 @@
           <span>${esc(sideName(g, 'away'))}勝 <span class="p-num">${pct(ap)}</span></span>
           <span>${esc(sideName(g, 'home'))}勝 <span class="p-num">${pct(fav.homeProb)}</span></span>
         </div>
+        <p class="p-note gd-hit">${esc(NBA.hitRateText(fav.prob, NBA.readHitRates()))}<a href="/performance">模型說的勝率準不準</a></p>
       </div>`;
     }
-    return `<div class="gd-teams">${team('away', '客')}${team('home', '主')}</div>${sub}${prob}`;
+    return `<div class="gd-score">${sub}<div class="gd-teams">${team('away', '客')}${team('home', '主')}</div></div>${prob}`;
   }
 
   /* --------------------------- 跟台彩比 --------------------------- */
@@ -97,8 +99,13 @@
       parts.push(`${vig}模型看好${sideName(g, fav.side)} ${pct(o.model_prob)}，仍低於賠率 ${NBA.odds(o.decimal_odds)} 需要的 ${pct(o.raw_implied_prob)}。`);
     }
     parts.push('每種玩法只列期望值較高的一邊。模型過線不是下注建議，能不能下、能下多少只看');
+    return `${esc(parts.join(''))}<a href="${esc(decisionHref(g))}">決策中心</a>。`;
+  }
+
+  /** 決策中心的同一個投注日、只列這一場 */
+  function decisionHref(g) {
     const day = NBA.twOutcomes(g).map(({ outcome }) => outcome.sizing?.betting_day).find(Boolean) || tpeParts(g.date_utc).date;
-    return `${esc(parts.join(''))}<a href="/decision?date=${encodeURIComponent(day)}">決策中心</a>。`;
+    return `/decision?date=${encodeURIComponent(day)}&game=${encodeURIComponent(g.id)}`;
   }
 
   function oddsSection(g) {
@@ -115,7 +122,7 @@
       <div class="gd-sec-head"><h2 class="p-h2" id="gd-odds-h">跟台彩比，模型在哪個選項過線</h2>${NBA.hasTwPricing(g) ? NBA.crossLegend() : ''}</div>
       ${body}
       <div class="gd-odds-foot">
-        <p class="p-note">${NBA.hasTwPricing(g) ? oddsNote(g) : '模型過線不是下注建議，能不能下、能下多少只看<a href="/decision">決策中心</a>。'}</p>
+        <p class="p-note">${NBA.hasTwPricing(g) ? oddsNote(g) : `模型過線不是下注建議，能不能下、能下多少只看<a href="${esc(decisionHref(g))}">決策中心</a>。`}</p>
         ${intlBtn}
       </div>
       ${books.length ? `<div id="gd-intl" class="gd-intl" hidden>${intlTable(g, books)}</div>` : ''}
@@ -576,17 +583,18 @@
   function render(d) {
     const g = d.game;
     const p = d.prediction;
+    NBA.setDay(tpeParts(g.date_utc).date);
     root.innerHTML = `
       <section class="gd-top" aria-label="比賽摘要">
         ${meta(d)}
         ${headline(g)}
         ${scoreboard(g)}
       </section>
-      ${oddsSection(g)}
       <section class="p-section gd-sec gd-split" aria-label="模型因素、上下半場與注意事項">
         ${whySection(g, p)}
         <div class="gd-side">${halvesBlock(g, p)}${notesBlock(d)}</div>
       </section>
+      ${oddsSection(g)}
       ${formSection(d)}
       ${moreSection(d)}`;
     root.removeAttribute('aria-busy');
