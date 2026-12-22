@@ -232,9 +232,30 @@
       <p class="p-body">${esc(sum.text)}</p>
       <p class="p-note">兩個版本同時預測同一場比賽；測試版不影響網站上的預測、下注額度或通知。</p>
       ${row.stale ? staleNote(row) : ''}
-      ${sum.show && body ? `<div class="p-scroll" data-scroll-label="球員實力比較"><table class="p-table pf-table">
+      ${sum.show && body ? `<div class="p-scroll" data-scroll-label="球員實力比較"><table class="p-table pf-table is-compact">
         <caption class="sr-only">正式版與加入球員實力的比較；Log loss 與分差誤差越低越好</caption>
         <thead><tr><th scope="col">版本</th><th scope="col" class="t-num">場次</th><th scope="col" class="t-num">猜對</th><th scope="col" class="t-num">Log loss</th><th scope="col" class="t-num">分差誤差</th></tr></thead>
+        <tbody>${body}</tbody></table></div>` : ''}
+    </section>`;
+  }
+
+  function totalSection(row) {
+    const s = row?.report?.total;
+    const sum = NBA.impactSummary(s, '總分');
+    if (!sum) return '';
+    const body = Object.entries(WHEN_ZH).filter(([w]) => s.timings[w]?.formal).map(([w, label]) => {
+      const t = s.timings[w];
+      return ['formal', 'impact'].map((k) => `<tr${k === 'impact' ? ' class="is-main"' : ''}><th scope="row">${label}，${k === 'formal' ? '正式版' : '加入球員實力'}</th>
+        <td class="t-num">${int(t.n)}</td><td class="t-num">${fx(t[k].total_mae, 2)}</td><td class="t-num">${fx(t[k].h1_total_mae, 2)}</td></tr>`).join('');
+    }).join('');
+    return `<section class="p-section pf-sec" aria-labelledby="pf-total-h">
+      <h2 class="p-h2 pf-h2" id="pf-total-h">${esc(sum.heading)}</h2>
+      <p class="p-body">${esc(sum.text)}</p>
+      <p class="p-note">把球員實力用在總分預測；測試版不影響網站上的預測、下注額度或通知。</p>
+      ${row.stale ? staleNote(row) : ''}
+      ${sum.show && body ? `<div class="p-scroll" data-scroll-label="總分比較"><table class="p-table pf-table is-compact">
+        <caption class="sr-only">總分預測，正式版與加入球員實力的比較；誤差越低越好</caption>
+        <thead><tr><th scope="col">版本</th><th scope="col" class="t-num">場次</th><th scope="col" class="t-num">全場誤差</th><th scope="col" class="t-num">上半場誤差</th></tr></thead>
         <tbody>${body}</tbody></table></div>` : ''}
     </section>`;
   }
@@ -306,7 +327,7 @@
       ${err}
     </section>` : `<section class="p-section pf-sec"><h2 class="p-h2 pf-h2">機率準不準</h2>
       ${err || '<p class="p-body">還沒有本季評估，也沒有歷史回測資料。回測寫入 model_metrics 後會出現在這裡。</p>'}</section>`;
-    metricsRoot.innerHTML = brierSec + maeSection(final) + (pros.error ? '' : reviewSection(pros.review) + impactSection(pros.impact) + shadowSection(pros.shadow)) + detailsSection(ms);
+    metricsRoot.innerHTML = brierSec + maeSection(final) + (pros.error ? '' : reviewSection(pros.review) + impactSection(pros.impact) + totalSection(pros.impact) + shadowSection(pros.shadow)) + detailsSection(ms);
     metricsRoot.removeAttribute('aria-busy');
     layoutScales();
     // 有任何回測算出模擬報酬率時，頁尾不再說全部沒有證據

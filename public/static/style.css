@@ -906,6 +906,10 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 
 .pf-table { min-width: 760px; }
 .pf-table tbody th { font-size: 15px; }
+/* 並行測試的比較表：欄位少，手機上讓版本名稱換行，不必左右滑 */
+.pf-table.is-compact { min-width: 0; }
+.pf-table.is-compact tbody th { white-space: normal; }
+@media (max-width: 640px) { .pf-table.is-compact th, .pf-table.is-compact td { padding-right: 10px; } .pf-table.is-compact th:last-child, .pf-table.is-compact td:last-child { padding-right: 0; } .pf-table.is-compact td.t-num { font-size: 16px; } }
 .pf-table td.t-num { font-size: 20px; font-weight: 500; }
 .pf-table tr.is-main th, .pf-table tr.is-main td.t-num { font-weight: 700; }
 

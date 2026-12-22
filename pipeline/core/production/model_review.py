@@ -198,6 +198,8 @@ def due_milestones(cur, season: str, impact: dict, now: datetime) -> list[tuple[
     out = []
     if impact.get("status") == "READY_FOR_REVIEW":
         out.append((f"{season}-impact-400", "球員實力並行滿 400 場"))
+    if (impact.get("total") or {}).get("status") == "READY_FOR_REVIEW":
+        out.append((f"{season}-total-400", "總分並行滿 400 場"))
     cur.execute("""SELECT season_stage, count(*) FILTER (WHERE status = 'final') AS done, max(date_utc) AS last,
                           count(*) FILTER (WHERE status <> 'final' AND date_utc > %s) AS ahead
                      FROM games WHERE season = %s GROUP BY season_stage""", (now - timedelta(days=1), season))
@@ -230,13 +232,11 @@ def message(r: dict, site_url: str | None = None) -> str:
         if total["n"]:
             lines += [f"本季累計（賽前 60 分鐘）：正式模型猜對 {_pct(total['accuracy'])}（{total['hits']}/{total['n']}）", ""]
         lines += ["⚠️ 需要調查："] + [f"・{a}" for a in r["alerts"]] if r["alerts"] else ["沒有需要調查的異常。"]
-    t = r["impact_shadow"].get("timings") or {}
-    if t:
-        need = r["impact_shadow"]["review_min_pairs"]
-        lines.append(f"球員實力並行：已比較 {min(x['n'] for x in t.values())}／{need} 場。")
-    if r["impact_shadow"].get("checks"):
-        ok = all(r["impact_shadow"]["checks"].values())
-        lines.append("球員實力符合換上條件，是否換上由你決定。" if ok else "球員實力還不符合換上條件，建議維持現行模型。")
+    for name, x in (("球員實力", r["impact_shadow"]), ("總分", r["impact_shadow"].get("total") or {})):
+        if x.get("timings"):
+            lines.append(f"{name}並行：已比較 {min(t['n'] for t in x['timings'].values())}／{x['review_min_pairs']} 場。")
+        if x.get("checks"):
+            lines.append(f"{name}符合換上條件，是否換上由你決定。" if all(x["checks"].values()) else f"{name}還不符合換上條件，建議維持現行模型。")
     lines.append("單月場數少，準確率可能只因運氣上下差約 6 個百分點；這份回顧不會自動更改模型。" if r.get("month")
                  else "這份回顧不會自動更改模型。")
     if site_url:
@@ -269,7 +269,7 @@ def run(now: datetime | None = None, *, month: str | None = None, revise: str | 
     with cursor() as cur:
         if not schema_ready(cur):
             return {"status": "WAITING_SCHEMA"}
-        impact = shadow.summary(cur, now)
+        impact = {**shadow.summary(cur, now), "total": shadow.total_summary(cur, now)}
         if not dry_run:
             cur.execute("""INSERT INTO model_evaluation_reports VALUES (%s, %s, %s) ON CONFLICT (report_key) DO UPDATE
                            SET generated_at = EXCLUDED.generated_at, payload = EXCLUDED.payload""", (shadow.VERSION, now, dumps(impact)))

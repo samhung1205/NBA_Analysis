@@ -330,6 +330,7 @@ test('球員實力測試：未滿 100 場不顯示比較，檢視結論依 Pytho
   assert.ok(NBA.impactSummary(s(99)).text.startsWith('已比較 99 場，滿 400 場才檢視'))
   assert.ok(NBA.impactSummary(s(400, { status: 'READY_FOR_REVIEW', checks: { a: true, b: true } })).text.includes('符合換上條件；'))
   assert.ok(NBA.impactSummary(s(400, { status: 'READY_FOR_REVIEW', checks: { a: true, b: false } })).text.includes('還不符合換上條件'))
+  assert.equal(NBA.impactSummary(s(5)).heading, '球員實力測試中'); assert.equal(NBA.impactSummary(s(5), '總分').heading, '總分測試中')
 })
 
 console.log('\n▌我的帳本（SPEC §9）')

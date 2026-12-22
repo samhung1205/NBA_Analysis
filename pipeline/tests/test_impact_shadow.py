@@ -35,6 +35,19 @@ def world():
     return h, box, order, s.fit_candidate(h.before(cutoff - spec.TRAINING_GAME_BUFFER), box, cutoff, VERSION)
 
 
+@pytest.fixture(scope="module")
+def both(world):
+    h, box, order, cand = world
+    cutoff = order[-30].game_time_utc + timedelta(hours=5)
+    return s.fit_candidates(h.before(cutoff - spec.TRAINING_GAME_BUFFER), box, cutoff, VERSION)
+
+
+def same(a, b):
+    """候選逐值相同（模型以內容比較）。"""
+    import joblib
+    return joblib.hash(a) == joblib.hash(b)
+
+
 def run(world, history=None, box=None, profile="final", i=-5):
     h, b, order, cand = world
     g = order[i]
@@ -96,6 +109,52 @@ def test_training_rejects_games_inside_the_buffer(world):
         s.fit_candidate(h, box, order[-1].game_time_utc + timedelta(hours=1), VERSION)
 
 
+def predict_total(world, both, history=None, box=None, profile="final"):
+    h, b, order, _ = world
+    g = order[-5]
+    return s.predict(both["impact"], profile, history or h, box or b, [fx.as_scheduled(g)], [],
+                     g.game_time_utc - timedelta(minutes=70), both["total"])[g.game_id]
+
+
+def test_total_leaves_the_impact_candidate_and_prediction_unchanged(world, both):
+    assert same(both["impact"], world[3])
+    row = predict_total(world, both)
+    total = row.pop("total")
+    assert row == run(world) and set(total) == {"t", "h", "now", "lost"} and total["t"] > total["h"] > 50
+
+
+@pytest.mark.parametrize("profile", ["early", "final"])
+def test_total_replay_matches_a_full_walk(world, both, profile):
+    from core.models import player_impact as pm
+    h, box, order, _ = world
+    calib = tf.InjuryCalibrator.from_state(both["impact"]["profiles"][profile]["calibrator"])
+    b = pi.ImpactBuilder(h.derived, h.players, h.injury_index, tf.make_cutoff(spec.PROFILES[profile]), box=box, calibrator=calib)
+    for x in order[:-5]:
+        b.features(x)
+        b.pending_obs.clear()
+        b.absorb(x)
+    g = order[-5]
+    b.features(g, cutoff=g.game_time_utc - timedelta(minutes=70))
+    now = sum(pm.lineup_value(b.lineups[g.game_id][t]["now"], both["total"]["impact"]) for t in (g.home_team_id, g.away_team_id))
+    assert predict_total(world, both, profile=profile)["total"]["now"] == pytest.approx(now, abs=1e-3)
+
+
+def test_total_failure_never_stops_the_impact_side(world, both, monkeypatch):
+    h, box, order, cand = world
+    monkeypatch.setattr(s, "_predict_total", lambda *a: 1 / 0)
+    assert predict_total(world, both) == run(world)
+    cutoff = order[-30].game_time_utc + timedelta(hours=5)
+    past = h.before(cutoff - spec.TRAINING_GAME_BUFFER)
+    for step in ("_total_timeline", "_fit_total"):
+        with monkeypatch.context() as m:
+            m.setattr(s, step, lambda *a: 1 / 0)
+            out = s.fit_candidates(past, box, cutoff, VERSION)
+            assert list(out) == ["impact"] and same(out["impact"], cand)
+            with pytest.raises(ZeroDivisionError):
+                s.fit_candidates(past, box, cutoff, VERSION, ("total",))
+    assert same(s.fit_candidates(past, box, cutoff, VERSION, ("total",))["total"], both["total"])
+
+
 def test_capture_windows():
     def tpe(*a):
         return datetime(*a, tzinfo=s.TPE)
@@ -127,6 +186,20 @@ def test_review_conditions(monkeypatch):
     assert worse["point_estimates_not_worse"] is False and worse["margin_ci_upper_below_limit"] is False
 
 
+def test_total_review_conditions(monkeypatch):
+    def result(t, n=400, n_final=410, h1=100):
+        rows = [{**pair(.5, 0.0, day=1 + i % 28), "h1": h1, "t": t, "h": 104.0, "formal_t": 215, "formal_h": 106} for i in range(n)]
+        monkeypatch.setattr(s, "load_pairs", lambda *_: {w: {"activated_at": datetime(2026, 12, 1, tzinfo=UTC), "rows": rows,
+                                                             "n_final": n_final} for w in s.WHENS})
+        return s.total_summary(None, datetime(2027, 3, 1, tzinfo=UTC))
+    out = result(213.0)
+    assert out["status"] == "READY_FOR_REVIEW" and all(out["checks"].values())
+    t = out["timings"]["T-60"]
+    assert t["total_mae_diff"]["mean"] == -2 and t["h1_total_mae_diff"]["mean"] == -2 and t["formal"]["total_bias"] == 5
+    assert not any(result(216.0, n_final=500)["checks"].values())
+    assert "checks" not in result(213.0, n=399) and "h1_total_mae_diff" not in result(213.0, h1=None)["timings"]["T-60"]
+
+
 def test_disabled_jobs_do_nothing(monkeypatch):
     monkeypatch.delenv("PLAYER_IMPACT_SHADOW_ENABLED", raising=False)
     monkeypatch.setattr("core.job_process.run_isolated", lambda *a, **k: pytest.fail("must not start"))
@@ -152,7 +225,14 @@ def test_training_stops_after_three_failures(tmp_path, monkeypatch):
     for _ in range(s.MAX_TRAIN_ATTEMPTS):
         with pytest.raises(RuntimeError):
             s.train(tmp_path)
-    assert s.train(tmp_path)["status"] == "GAVE_UP"
+    assert s.train(tmp_path) == {"status": "GAVE_UP", "artifact_version": VERSION, "kinds": ["impact", "total"]}
+    assert s._tries(s.candidate_path(VERSION, tmp_path, "total")) == 1          # 重試時只訓練勝負與分差
+
+
+def test_total_can_be_switched_off(monkeypatch, tmp_path):
+    assert s.missing_candidates(VERSION, tmp_path) == ["impact", "total"]
+    monkeypatch.setenv("PLAYER_TOTAL_SHADOW_ENABLED", "false")
+    assert s.missing_candidates(VERSION, tmp_path) == ["impact"]
 
 
 # ---------------- DB ---------------- #
@@ -163,7 +243,11 @@ def test_db_train_and_capture_end_to_end(db, tmp_path, monkeypatch):
     cutoff = fx.last_tip(h) + timedelta(hours=5)
     (tmp_path / "CURRENT.json").write_text(json.dumps({"artifact_version": VERSION}))
     monkeypatch.setattr(art_mod, "load_version", lambda *a: SimpleNamespace(bundle={"training_cutoff_utc": cutoff.isoformat()}))
-    assert s.train(tmp_path)["status"] == "TRAINED"
+    monkeypatch.setenv("PLAYER_TOTAL_SHADOW_ENABLED", "false")
+    assert set(s.train(tmp_path)["bytes"]) == {"impact"}
+    monkeypatch.delenv("PLAYER_TOTAL_SHADOW_ENABLED")           # 已有球員實力候選時，只補訓練總分
+    kept = s.candidate_path(VERSION, tmp_path).stat().st_mtime_ns
+    assert set(s.train(tmp_path)["bytes"]) == {"total"} and s.candidate_path(VERSION, tmp_path).stat().st_mtime_ns == kept
     assert s.train(tmp_path)["status"] == "CURRENT"
     with db.cursor() as cur:
         cur.execute("SELECT now() AS now")
@@ -180,14 +264,23 @@ def test_db_train_and_capture_end_to_end(db, tmp_path, monkeypatch):
     assert s.capture(tmp_path)["status"] == "DB_LIMIT"
     monkeypatch.setattr(s, "MAX_DB_BYTES", 10 ** 12)
     first = s.capture(tmp_path)
-    assert first["captured"] == 1 and list(first["skipped"].values()) == ["no_baseline"]
+    assert first["captured"] == 2 and list(first["skipped"].values()) == ["no_baseline"] * 2
     assert s.capture(tmp_path)["captured"] == 0
     with db.cursor() as cur:
-        cur.execute("SELECT * FROM model_shadow_predictions")
+        cur.execute("SELECT * FROM model_shadow_predictions WHERE experiment_version = 'player-total-shadow-v1/T-60'")
+        total = cur.fetchall()
+        assert [r["game_id"] for r in total] == [9001] and len(total[0]["payload"]) < 100
+        assert set(json.loads(total[0]["payload"])) == {"t", "h", "now", "lost"}
+        cur.execute("SELECT * FROM model_shadow_predictions WHERE experiment_version LIKE 'player-impact-%'")
         rows = cur.fetchall()
         assert [r["game_id"] for r in rows] == [9001]             # 9002 已過時窗：不補
         body = json.loads(rows[0]["payload"])
         assert set(body) == {"p", "m", "now", "lost"} and 0 < body["p"] < 1 and len(rows[0]["payload"]) < 100
         cur.execute("SELECT count(*) AS n FROM predictions")
         assert cur.fetchone()["n"] == 2
-        assert s.summary(cur, now)["timings"]["T-60"]["n"] == 0
+        assert s.summary(cur, now)["timings"]["T-60"]["n"] == 0 and s.total_summary(cur, now)["timings"]["T-60"]["n"] == 0
+        cur.execute("UPDATE games SET status = 'final', home_pts = 120, away_pts = 110, home_h1 = 60, away_h1 = 55 WHERE id = 9001")
+        later = now + timedelta(hours=9)
+        done, t = s.summary(cur, later)["timings"]["T-60"], s.total_summary(cur, later)["timings"]["T-60"]
+        assert done["n"] == t["n"] == 1 and t["formal"]["total_bias"] == -10
+        assert t["impact"]["total_mae"] == pytest.approx(abs(json.loads(total[0]["payload"])["t"] - 230), abs=1e-3)

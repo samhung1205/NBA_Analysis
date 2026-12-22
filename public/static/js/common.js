@@ -950,17 +950,17 @@ const NBA = {
 
   /** 球員實力並行測試：滿 100 場才顯示比較，避免太早下結論。數字都由 Python 算好 */
   IMPACT_SHOW_FROM: 100,
-  impactSummary(s) {
+  impactSummary(s, name = '球員實力') {
     if (!s || !s.timings) return null;
     const t = Object.values(s.timings);
     const n = Math.min(...t.map((x) => Number(x.n) || 0));
     const need = s.review_min_pairs;
     if (s.status === 'READY_FOR_REVIEW') {
       const ok = Object.values(s.checks || {}).length > 0 && Object.values(s.checks).every(Boolean);
-      return { heading: '球員實力測試可以檢視了', show: true, text: ok ? `已比較 ${n} 場，符合換上條件；是否換上由使用者決定。` : `已比較 ${n} 場，還不符合換上條件，維持現行模型。` };
+      return { heading: `${name}測試可以檢視了`, show: true, text: ok ? `已比較 ${n} 場，符合換上條件；是否換上由使用者決定。` : `已比較 ${n} 場，還不符合換上條件，維持現行模型。` };
     }
     const show = n >= this.IMPACT_SHOW_FROM;
-    return { heading: '球員實力測試中', show, text: `已比較 ${n} 場，滿 ${need} 場才檢視要不要換上。${show ? '下面的差距仍可能只是運氣。' : `滿 ${this.IMPACT_SHOW_FROM} 場後會顯示比較結果。`}` };
+    return { heading: `${name}測試中`, show, text: `已比較 ${n} 場，滿 ${need} 場才檢視要不要換上。${show ? '下面的差距仍可能只是運氣。' : `滿 ${this.IMPACT_SHOW_FROM} 場後會顯示比較結果。`}` };
   },
 
   /* ---------------- 傷病、系統狀態（SPEC §10）：沒有設計稿，照 token 換樣式 ---------------- */

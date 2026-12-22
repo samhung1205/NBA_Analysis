@@ -35,7 +35,8 @@
 | [roster-asof-design-2026-12-23.md](roster-asof-design-2026-12-23.md) | 賽前名單接入預測：影響量測與當時的設計 |
 | [roster-asof-2026-12-23.md](roster-asof-2026-12-23.md) | 賽前名單回測 `roster-asof-v1`：以官方異動日期修正球員歸屬；未通過驗證門檻，不接入 |
 | [total-bias-2026-12-23.md](total-bias-2026-12-23.md) | 總分偏高診斷：非固定偏差，國際盤整季也偏高；不扣分修正 |
-| [player-total-2026-12-23.md](player-total-2026-12-23.md) | 球員實力用於總分 `player-total-v1`：離線評測有改善，待決定是否並行預測 |
+| [player-total-2026-12-23.md](player-total-2026-12-23.md) | 球員實力用於總分 `player-total-v1`：離線評測有改善 |
+| [player-total-shadow-design-2026-12-23.md](player-total-shadow-design-2026-12-23.md) | 總分並行預測 `player-total-shadow-v1`：規格、判定與檢查；本機完成，尚未部署 |
 | [ui-status-fixes-2026-10-28.md](ui-status-fixes-2026-10-28.md) | 傷病長姓名排版、六筆狀態提示診斷與分類修正、免 HAR 匯入可行性評估 |
 | [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md) | 傷病原因混入相鄰球員：原因、修正、影響範圍與既有資料更正清單 |
 | [../AGENTS.md](../AGENTS.md) | 跨模型共用的專案工作規則 |
