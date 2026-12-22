@@ -6,6 +6,9 @@ Prospective paper-decision ledger（DB；migration 0007）+ 排程 job
     paper_settlement_job(now)    pending / ungradable 的 paper bets → settle-v1（只有 final 才結算；結算完成後不可改）
     load_ledger(sid)             讀回 decisions / bets → 與歷史引擎相同的資料結構（metrics 共用）
 
+execution-v2-evening（前一晚決策；獨立 strategy_id）共用同一組表與流程，只有 T 的來源不同：T = 同步時窗內第一次
+涵蓋該場比賽的成功瀏覽器同步完成時間（evening_due_games）。手動 HAR 匯入不觸發。
+
 規則：
   * 一個 strategy × 一場比賽只有一筆 decision（UNIQUE + advisory lock + 不可變 trigger）；T 之後出現更好的賠率 / 預測不會重做。
   * job 晚於 T 執行：仍只用 T 以前的資料（fetched_at ≤ T、available_at ≤ T、T 以前的輪詢確認）；
@@ -29,8 +32,8 @@ from ..sizing import kelly
 from ..timeutil import ensure_utc, now_utc, parse_utc
 from . import asof, evidence, metrics, settlement
 from .engine import DayState, GameDecision, Wager, day_ledgers, execute_batch, missed_decision
-from .policy import (EXECUTION_V1, PRIMARY_SCOPE, SETTLEMENT_VERSION, ExecutionPolicy, StrategyScope,
-                     assert_registered, strategy_id)
+from .policy import (EXECUTION_V1, EXECUTION_V2_EVENING, PRIMARY_SCOPE, SETTLEMENT_VERSION, AnyExecutionPolicy,
+                     EveningExecutionPolicy, ExecutionPolicy, StrategyScope, assert_registered, strategy_id)
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +42,7 @@ HEARTBEAT = dict(source_key="paper_strategy", display_name="Paper strategy ledge
 TRACKING_START_UTC = datetime(2026, 10, 1, tzinfo=timezone.utc)   # 2026-27 prospective tracking 起點（之前的比賽不補記）
 LOOKBACK = timedelta(hours=48)                                       # 排程中斷後最多回溯記錄 48 小時（missed decision）
 PROSPECTIVE_SCOPES: tuple[StrategyScope, ...] = (PRIMARY_SCOPE,)
+PROSPECTIVE_POLICIES: tuple[AnyExecutionPolicy, ...] = (EXECUTION_V1, EXECUTION_V2_EVENING)
 
 DECISION_COLUMNS = (
     "strategy_id", "execution_policy_version", "risk_policy_version", "sizing_version", "pricing_version",
@@ -90,6 +94,38 @@ def due_games(cur, sid: str, now: datetime, policy: ExecutionPolicy) -> list[dic
                                        WHERE d.strategy_id = %s AND d.game_id = g.id)
                     ORDER BY g.date_utc, g.id""", (off, now, off, lo, sid))
     return cur.fetchall()
+
+
+def evening_due_games(cur, sid: str, now: datetime, policy: EveningExecutionPolicy) -> list[dict]:
+    """同步時窗內被成功同步涵蓋、尚未有 decision 的比賽；decision_time = 第一次涵蓋它的同步完成時間。
+    涵蓋條件與 asof.run_covered_game 相同（比對成功、有市場、不是場中）；只看 tracking_start 之後按下的同步。"""
+    tz = policy.betting_day_timezone
+    cur.execute("""SELECT DISTINCT ON (g.id) g.id, g.date_utc, g.status, j.finished_at AS decision_time
+                     FROM browser_sync_jobs j
+                     CROSS JOIN LATERAL jsonb_array_elements_text(j.summary::jsonb -> 'run_ids') AS x(run_id)
+                     JOIN odds_fetch_runs r ON r.id = x.run_id::bigint AND r.source = 'twsport'
+                                           AND r.outcome IN ('success', 'partial')
+                     CROSS JOIN LATERAL jsonb_array_elements(r.diagnostics -> 'events') AS e(ev)
+                     JOIN games g ON g.id = (e.ev ->> 'game_id')::int
+                    WHERE j.state IN ('succeeded', 'partial')
+                      AND j.finished_at >= %s AND j.finished_at <= %s AND j.created_at >= %s
+                      AND j.created_at >= ((j.betting_day - 1) + %s::time) AT TIME ZONE %s
+                      AND j.created_at < (j.betting_day + %s::time) AT TIME ZONE %s
+                      AND (g.date_utc AT TIME ZONE %s)::date = j.betting_day AND g.date_utc > j.finished_at
+                      AND e.ev ->> 'status' = 'matched' AND COALESCE((e.ev ->> 'n_snapshots')::int, 0) > 0
+                      AND NOT COALESCE((e.ev ->> 'skipped_in_play')::boolean, FALSE)
+                      AND NOT EXISTS (SELECT 1 FROM paper_strategy_decisions d
+                                       WHERE d.strategy_id = %s AND d.game_id = g.id)
+                    ORDER BY g.id, j.finished_at, j.id""",
+                (now - LOOKBACK, now, policy.tracking_start, policy.window_start, tz, policy.window_end, tz, tz, sid))
+    return cur.fetchall()
+
+
+def due_decisions(cur, sid: str, now: datetime, policy: AnyExecutionPolicy) -> list[tuple[dict, datetime]]:
+    """到期、尚未決策的 (比賽, decision_time T)。"""
+    if isinstance(policy, EveningExecutionPolicy):
+        return [(g, ensure_utc(g["decision_time"])) for g in evening_due_games(cur, sid, now, policy)]
+    return [(g, asof.decision_time(g["date_utc"], policy)) for g in due_games(cur, sid, now, policy)]
 
 
 def load_asof_inputs(cur, game_ids: list[int], scope: StrategyScope, until: datetime
@@ -156,7 +192,7 @@ def day_state(cur, sid: str, day: date, first_t: datetime, game_id: int, *, poli
 # 寫入                                                                  #
 # ------------------------------------------------------------------ #
 
-def _decision_values(d: GameDecision, scope: StrategyScope, policy: ExecutionPolicy, risk: RiskPolicy) -> dict:
+def _decision_values(d: GameDecision, scope: StrategyScope, policy: AnyExecutionPolicy, risk: RiskPolicy) -> dict:
     lag = (ensure_utc(d.evaluated_at) - ensure_utc(d.decision_time)).total_seconds()
     v = d.to_dict(with_wagers=False)
     v.update(execution_policy_version=policy.version, risk_policy_version=risk.version, sizing_version=SIZING_VERSION,
@@ -166,7 +202,7 @@ def _decision_values(d: GameDecision, scope: StrategyScope, policy: ExecutionPol
     return v
 
 
-def persist_decision(cur, d: GameDecision, *, scope: StrategyScope, policy: ExecutionPolicy, risk: RiskPolicy
+def persist_decision(cur, d: GameDecision, *, scope: StrategyScope, policy: AnyExecutionPolicy, risk: RiskPolicy
                      ) -> int | None:
     v = _decision_values(d, scope, policy, risk)
     cols = ", ".join(DECISION_COLUMNS)
@@ -191,23 +227,20 @@ def persist_decision(cur, d: GameDecision, *, scope: StrategyScope, policy: Exec
 # Jobs                                                                 #
 # ------------------------------------------------------------------ #
 
-def _decide_scope(cur, scope: StrategyScope, now: datetime, *, policy: ExecutionPolicy, risk: RiskPolicy, root,
+def _decide_scope(cur, scope: StrategyScope, now: datetime, *, policy: AnyExecutionPolicy, risk: RiskPolicy, root,
                   dry_run: bool, rep: PaperReport) -> None:
     sid = strategy_id(policy, risk, scope)
     stats = rep.strategies.setdefault(sid, {"scope": scope.to_dict(), "decided": 0, "bets": 0, "no_bet": {},
                                             "already_decided": 0, "missed": 0})
     if not dry_run:
         cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"paper_strategy:{sid}",))
-    games = due_games(cur, sid, now, policy)
-    by_day: dict[date, list[dict]] = {}
-    for g in games:
-        by_day.setdefault(asof.betting_day(g["date_utc"]), []).append(g)
+    by_day: dict[date, dict[datetime, list[dict]]] = {}
+    for g, t in due_decisions(cur, sid, now, policy):
+        by_day.setdefault(asof.betting_day(g["date_utc"]), {}).setdefault(t, []).append(g)
     arts = pricing_engine.ArtifactCache(root)
     registry = asof.LocalArtifactRegistry(root)
     for day in sorted(by_day):
-        batches: dict[datetime, list[dict]] = {}
-        for g in by_day[day]:
-            batches.setdefault(asof.decision_time(g["date_utc"], policy), []).append(g)
+        batches = by_day[day]
         first_t = min(batches)
         first_g = min(batches[first_t], key=lambda g: int(g["id"]))
         state = day_state(cur, sid, day, first_t, int(first_g["id"]), policy=policy, risk=risk, dry_run=dry_run)
@@ -215,7 +248,7 @@ def _decide_scope(cur, scope: StrategyScope, now: datetime, *, policy: Execution
             batch = sorted(batches[t], key=lambda g: int(g["id"]))
             if now - t > policy.max_evaluation_lag:
                 decisions = [missed_decision(g, sid=sid, scope=scope, day=state, policy=policy, risk=risk,
-                                             evaluated_at=now) for g in batch]
+                                             evaluated_at=now, decision_time=t) for g in batch]
                 stats["missed"] += len(decisions)
             else:
                 ids = [int(g["id"]) for g in batch]
@@ -236,7 +269,7 @@ def _decide_scope(cur, scope: StrategyScope, now: datetime, *, policy: Execution
 
 
 def paper_decision_job(now: datetime | None = None, *, scopes: Iterable[StrategyScope] = PROSPECTIVE_SCOPES,
-                       policy: ExecutionPolicy = EXECUTION_V1, risk: RiskPolicy = PRODUCTION_RISK_POLICY,
+                       policy: AnyExecutionPolicy = EXECUTION_V1, risk: RiskPolicy = PRODUCTION_RISK_POLICY,
                        dry_run: bool = False, root: str | Path | None = None, db=None) -> PaperReport:
     from .. import db as default_db
 
@@ -303,18 +336,20 @@ def paper_settlement_job(now: datetime | None = None, *, policy: ExecutionPolicy
 
 
 def paper_has_work(cur, now: datetime, *, scopes: Iterable[StrategyScope] = PROSPECTIVE_SCOPES,
-                   policy: ExecutionPolicy = EXECUTION_V1, risk: RiskPolicy = PRODUCTION_RISK_POLICY) -> bool:
-    """scheduler-efficiency-v1：有 T-60 decision 候選（與 _decide_scope 同一個 due_games 條件）或未結算的 paper bet 才需要跑。
+                   policies: Iterable[AnyExecutionPolicy] = PROSPECTIVE_POLICIES,
+                   risk: RiskPolicy = PRODUCTION_RISK_POLICY) -> bool:
+    """scheduler-efficiency-v1：有 decision 候選（與 _decide_scope 同一個 due_decisions 條件）或未結算的 paper bet 才需要跑。
     兩個條件任一成立 → 完整 job（execution-v1 語意完全不變；>15 分鐘的 decision_window_missed 仍由 job 內判斷）。"""
-    for scope in scopes:
-        if due_games(cur, strategy_id(policy, risk, scope), now, policy):
-            return True
+    for policy in policies:
+        for scope in scopes:
+            if due_decisions(cur, strategy_id(policy, risk, scope), now, policy):
+                return True
     cur.execute("SELECT 1 FROM paper_strategy_bets WHERE settlement_status IN ('pending', 'ungradable') LIMIT 1")
     return cur.fetchone() is not None
 
 
 def paper_strategy_scheduled() -> None:
-    """排程進入點：先記錄到期的 T-60 decision，再結算；兩者各自隔離（決策失敗不影響結算）。心跳 data_sources.paper_strategy。"""
+    """排程進入點：先記錄到期的 decision（各 execution 版本獨立），再結算；各自隔離（決策失敗不影響結算）。心跳 data_sources.paper_strategy。"""
     from .. import db
     from ..production import activity
 
@@ -338,14 +373,16 @@ def paper_strategy_scheduled() -> None:
 def _run_paper(now):
     from .. import db
     status, err, n = "ok", None, 0
-    try:
-        rep = paper_decision_job(now)
-        n = sum(s["decided"] for s in rep.strategies.values())
-        if rep.note:
-            status, err = "warn", rep.note
-    except Exception as e:  # noqa: BLE001
-        log.exception("paper decision job 失敗")
-        status, err = "error", f"decision: {type(e).__name__}: {e}"[:500]
+    for policy in PROSPECTIVE_POLICIES:                       # 任一版本失敗不影響其他版本
+        try:
+            rep = paper_decision_job(now, policy=policy)
+            n += sum(s["decided"] for s in rep.strategies.values())
+            if rep.note and err is None:
+                status, err = "warn", rep.note
+        except Exception as e:  # noqa: BLE001
+            log.exception("paper decision job 失敗（%s）", policy.version)
+            prev = f"{err}; " if status == "error" else ""
+            status, err = "error", f"{prev}decision {policy.version}: {type(e).__name__}: {e}"[:500]
     try:
         paper_settlement_job(now)
     except Exception as e:  # noqa: BLE001
@@ -389,7 +426,7 @@ def load_ledger(cur, sid: str) -> list[GameDecision]:
     return out
 
 
-def paper_performance(scope: StrategyScope = PRIMARY_SCOPE, *, policy: ExecutionPolicy = EXECUTION_V1,
+def paper_performance(scope: StrategyScope = PRIMARY_SCOPE, *, policy: AnyExecutionPolicy = EXECUTION_V1,
                       risk: RiskPolicy = PRODUCTION_RISK_POLICY, starting_bankroll: float = 1.0, db=None
                       ) -> dict[str, Any]:
     from .. import db as default_db

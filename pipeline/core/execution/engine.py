@@ -277,10 +277,11 @@ def execute_batch(recons: list[asof.Reconstruction], as_of: datetime, day: DaySt
 
 
 def missed_decision(game: dict, *, sid: str, scope: StrategyScope, day: DayState, policy: ExecutionPolicy,
-                    risk: RiskPolicy, evaluated_at: datetime) -> GameDecision:
-    """prospective：job 晚於 T 超過 max_evaluation_lag → 仍記錄 decision（no_bet），不事後補做。"""
+                    risk: RiskPolicy, evaluated_at: datetime, decision_time: datetime | None = None) -> GameDecision:
+    """prospective：job 晚於 T 超過 max_evaluation_lag → 仍記錄 decision（no_bet），不事後補做。
+    decision_time：T 不是由開賽時間推得的策略（execution-v2-evening）必須傳入。"""
     tip = ensure_utc(parse_utc(game["date_utc"]))
-    t = asof.decision_time(tip, policy)
+    t = ensure_utc(decision_time) if decision_time else asof.decision_time(tip, policy)
     lag = (ensure_utc(evaluated_at) - t).total_seconds()
     return GameDecision(
         strategy_id=sid, game_id=int(game["id"]), betting_day=asof.betting_day(tip), scheduled_tipoff=tip,

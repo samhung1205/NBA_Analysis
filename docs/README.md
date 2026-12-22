@@ -23,6 +23,7 @@
 | [model-shadow-2026-10-29.md](model-shadow-2026-10-29.md) | 獨立自適應影子實驗、凍結規則、網站前瞻績效與部署證據；0014 已套用，10/29 台灣 17:28 正式啟用 |
 | [project-audit-2026-10-15.md](project-audit-2026-10-15.md) | 恢復工作前的全專案稽核：各階段驗證結果、已知缺陷（P1/P2）、建議推進順序 |
 | [phase-d5-fixes-2026-10-15.md](phase-d5-fixes-2026-10-15.md) | P1/P2 本機修正與回歸驗證，部署與真實賽事流程仍待完成 |
+| [paper-evening-2026-12-22.md](paper-evening-2026-12-22.md) | 前一晚決策的 paper 版本 `execution-v2-evening`：規則、依據與驗證 |
 | [ui-status-fixes-2026-10-28.md](ui-status-fixes-2026-10-28.md) | 傷病長姓名排版、六筆狀態提示診斷與分類修正、免 HAR 匯入可行性評估 |
 | [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md) | 傷病原因混入相鄰球員：原因、修正、影響範圍與既有資料更正清單 |
 | [../AGENTS.md](../AGENTS.md) | 跨模型共用的專案工作規則 |

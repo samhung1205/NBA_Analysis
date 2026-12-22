@@ -118,11 +118,11 @@ def job_specs() -> list[JobSpec]:
                 CronTrigger(minute="1-59/5", timezone=TPE),
                 "每 5 分鐘（:01/:06/…，盤口 :03/:33/:40 與預測寫入之後）：最新盤口 × 當時最新有效預測 → "
                 "去水 / 模型機率 / edge / EV（D.2）→ 同一 T 的理論注碼 sizing（D.3；不是推薦）"),
-        # ---- D.4：prospective paper ledger（execution-v1；獨立 job，不讀寫 D.2 / D.3 的表、不寫 bets） ---- #
+        # ---- D.4：prospective paper ledger（execution-v1 T-60、execution-v2-evening 前一晚同步；獨立 job，不讀寫 D.2 / D.3 的表、不寫 bets） ---- #
         JobSpec("paper_strategy", paper_strategy_scheduled,
                 CronTrigger(minute="2-59/5", timezone=TPE),
                 "每 5 分鐘（:02/:07/…）：已到 T = 開賽 − 60 分、尚未決策的比賽 → 以 T 為 as-of 重建定價 / sizing → "
-                "記錄 decision（含 no_bet）與 paper bets（冪等、不重做；晚 > 15 分 → decision_window_missed）→ 結算已完賽的 paper bets"),
+                "記錄 decision（含 no_bet）與 paper bets（冪等、不重做；晚 > 15 分 → decision_window_missed）；前一晚同步過的比賽另以 execution-v2-evening 記錄 → 結算已完賽的 paper bets"),
         # ---- D.5：決策中心物化（actual bets 納入 risk-v1 額度；bankroll ledger；Node 只讀） ---- #
         JobSpec("decision_board", decision_board_scheduled,
                 CronTrigger(minute="*", second=30, timezone=TPE),

@@ -216,8 +216,8 @@
 | risk-v1 | 凍結的風控規則：¼ Kelly、單筆 ≤ 2%、同場合計 ≤ 3%、單日合計 ≤ 8%（以 day-start bankroll 計） |
 | Exposure | 已下注（或理論上將下注）金額佔資金的比例 |
 | Betting day | 以開賽的台灣日期劃分的下注日 |
-| T-60 | 開賽前 60 分鐘，paper strategy 的決策時點 |
-| Paper strategy / paper ledger | 平台依規則在 T-60 自動做的「紙上下注」紀錄，用來前瞻驗證策略，與你的實際下注分開 |
+| T-60 | 開賽前 60 分鐘，paper strategy（`execution-v1`）的決策時點；`execution-v2-evening` 改以前一晚第一次同步為準 |
+| Paper strategy / paper ledger | 平台依規則自動做的「紙上下注」紀錄，用來前瞻驗證策略，與你的實際下注分開 |
 | Strategy bankroll | 你手動維護的策略資金，風控額度的計算基礎 |
 | Stale | 資料過期（例如盤口太久沒更新），不可操作 |
 
@@ -349,7 +349,7 @@ Pipeline（`cd pipeline`，以 `.venv/bin/python` 執行）：
 | `run_odds.py --source oddsapi [--dry-run]` | 手動抓國際盤 |
 | `run_pricing.py --dry-run` / `run_sizing.py --dry-run` | 檢視定價 / 注碼（不寫入） |
 | `run_decision.py --dry-run --summary` | 檢視決策中心計算（不寫入） |
-| `run_paper.py --report` | 前瞻 paper strategy 績效 |
+| `run_paper.py --report` | 前瞻 paper strategy 績效（加 `--policy execution-v2-evening` 看前一晚版本） |
 | `run_notify.py --test` / `run_notify.py --job actionable\|daily\|system --dry-run` | Telegram 測試訊息 / 預覽會推播的內容（不送出） |
 
 各指令的詳細用法見 [stage2-phase-summary.md](docs/stage2-phase-summary.md)。

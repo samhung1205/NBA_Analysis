@@ -235,13 +235,13 @@ def fetch_snapshot(days=14):
                 FROM odds_snapshots o JOIN games g ON g.id=o.game_id
                 WHERE g.date_utc >= %s AND g.date_utc <= %s GROUP BY source""", (start, end))
             out["odds"] = cur.fetchall()
-            cur.execute("""SELECT source,decision_status,no_bet_reason,count(*) n
+            cur.execute("""SELECT source,execution_policy_version,decision_status,no_bet_reason,count(*) n
                 FROM paper_strategy_decisions WHERE scheduled_tipoff >= %s AND scheduled_tipoff <= %s
-                GROUP BY 1,2,3 ORDER BY 1,2,3""", (start, end))
+                GROUP BY 1,2,3,4 ORDER BY 1,2,3,4""", (start, end))
             out["paper"] = cur.fetchall()
-            cur.execute("""SELECT source,settlement_status,count(*) n,sum(stake_units) stake_units,
+            cur.execute("""SELECT source,split_part(strategy_id,'/',1) execution_policy_version,settlement_status,count(*) n,sum(stake_units) stake_units,
                 sum(profit_units) profit_units FROM paper_strategy_bets
-                WHERE scheduled_tipoff >= %s AND scheduled_tipoff <= %s GROUP BY 1,2 ORDER BY 1,2""", (start, end))
+                WHERE scheduled_tipoff >= %s AND scheduled_tipoff <= %s GROUP BY 1,2,3 ORDER BY 1,2,3""", (start, end))
             out["paper_bets"] = cur.fetchall()
             cur.execute("""SELECT source_key,last_status,last_success_at,records_updated FROM data_sources
                 WHERE source_key IN ('model_predict','model_retrain','nba_cdn')""")

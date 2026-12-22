@@ -149,9 +149,10 @@ def test_pricing_gate_no_games_no_odds_unchanged_and_new_inputs():
 
 def test_paper_has_work_only_for_due_candidates_or_open_bets():
     from core.execution.ledger import paper_has_work
-    assert paper_has_work(FakeCur([], None), NOW) is False                                # 無候選、無未結算
+    assert paper_has_work(FakeCur([], [], None), NOW) is False                                # 無候選、無未結算
     assert paper_has_work(FakeCur([{"id": 1, "date_utc": NOW, "status": "scheduled"}]), NOW) is True   # T-60 候選
-    assert paper_has_work(FakeCur([], {"?column?": 1}), NOW) is True                    # 未結算 paper bet
+    assert paper_has_work(FakeCur([], [{"id": 1, "date_utc": NOW, "decision_time": NOW}]), NOW) is True   # 前一晚同步
+    assert paper_has_work(FakeCur([], [], {"?column?": 1}), NOW) is True                    # 未結算 paper bet
 
 
 def test_retrain_state_decisions():
@@ -330,7 +331,7 @@ def test_paper_scheduled_noop_vs_executes(db, seeded, monkeypatch):
     class R:
         strategies: dict = {}
         note = None
-    monkeypatch.setattr(lg, "paper_decision_job", lambda now=None, **k: (calls.__setitem__("decision", calls["decision"] + 1), R())[1])
+    monkeypatch.setattr(lg, "paper_decision_job", lambda now=None, *, policy: (calls.__setitem__("decision", calls["decision"] + 1), R())[1])
     monkeypatch.setattr(lg, "paper_settlement_job", lambda now=None, **k: calls.__setitem__("settle", calls["settle"] + 1))
     monkeypatch.setattr(lg, "now_utc", lambda: NOW)
     lg.paper_strategy_scheduled()                                       # 沒有候選、沒有未結算 → no-op
@@ -338,7 +339,7 @@ def test_paper_scheduled_noop_vs_executes(db, seeded, monkeypatch):
     # T-60 候選：開賽時間 = NOW + 30 分 → decision_time = NOW − 30 分 ≤ NOW（且在追蹤起點之後）
     add_game(db, seeded, NOW + timedelta(minutes=30), nba="t60")
     lg.paper_strategy_scheduled()
-    assert calls == {"decision": 1, "settle": 1}
+    assert calls == {"decision": 2, "settle": 1}                         # execution-v1 與 execution-v2-evening 各一次
     with db.cursor() as cur:
         cur.execute("SELECT last_status FROM data_sources WHERE source_key = 'paper_strategy'")
         assert cur.fetchone()["last_status"] in ("ok", "warn")

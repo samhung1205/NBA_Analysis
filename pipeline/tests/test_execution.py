@@ -9,7 +9,7 @@ import copy
 import math
 import re
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from fractions import Fraction
 from pathlib import Path
 
@@ -21,7 +21,7 @@ from core.execution.engine import (BET, NO_BET, DayLedger, DayState, Wager, avai
 from core.execution.fixture import (D1_T1, EXPECTED, FIXTURE_ARTIFACT, FixtureModel, build_fixture, odds_row,
                                     pred_row, run_fixture_validation, tw)
 from core.execution.ledger import display_amounts
-from core.execution.policy import (EXECUTION_V1, GAME_T_MINUS_MINUTES, PRIMARY_SCOPE, ExecutionPolicy,
+from core.execution.policy import (EXECUTION_V1, EXECUTION_V2_EVENING, GAME_T_MINUS_MINUTES, PRIMARY_SCOPE, ExecutionPolicy,
                                    StrategyScope, assert_registered, parse_scope, strategy_id)
 from core.odds.canonical import MONEYLINE
 from core.pricing import engine as pricing_engine
@@ -83,13 +83,29 @@ def test_execution_v1_is_frozen():
         assert_registered(EXECUTION_V1, replace(RISK_V1, max_bet_fraction=0.05))
 
 
+def test_execution_v2_evening_is_frozen_and_separate():
+    p = EXECUTION_V2_EVENING
+    assert (p.version, p.window_start, p.window_end) == ("execution-v2-evening", time(18), time(2))
+    assert p.tracking_start == datetime(2026, 12, 22, 10, tzinfo=timezone.utc)
+    assert p.risk_policy_version == EXECUTION_V1.risk_policy_version == "risk-v1"
+    # 結算 job 對所有版本共用同一套規則 → 兩版的改期容忍必須相同
+    assert p.reschedule_tolerance == EXECUTION_V1.reschedule_tolerance
+    assert_registered(p, RISK_V1)
+    for alt in (replace(p, window_start=time(12)), replace(p, tracking_start=p.tracking_start - timedelta(days=9))):
+        with pytest.raises(ValueError):
+            assert_registered(alt, RISK_V1)
+    assert strategy_id(p, RISK_V1, PRIMARY_SCOPE) != strategy_id(EXECUTION_V1, RISK_V1, PRIMARY_SCOPE)
+    with pytest.raises(AttributeError):
+        asof.decision_time(datetime(2026, 12, 23, tzinfo=timezone.utc), p)           # 不能由開賽時間推得 T
+
+
 def test_no_timing_or_ev_threshold_knobs_in_cli_or_env():
     """execution timing / 最低 EV / bookmaker 混用都不能從 CLI、環境變數調整。"""
     for f in ("run_strategy_backtest.py", "run_paper.py"):
         src = (REPO / "pipeline" / f).read_text()
         flags = set(re.findall(r'add_argument\("(--[a-z-]+)"', src))
         assert not flags & {"--minutes", "--offset", "--decision-offset", "--t-minus", "--min-ev", "--ev-threshold",
-                            "--best-book", "--consensus", "--kelly", "--max-bet"}
+                            "--best-book", "--consensus", "--kelly", "--max-bet", "--window"}
     for f in (REPO / "pipeline" / "core" / "execution").glob("*.py"):
         assert "os.environ" not in f.read_text() and "settings." not in f.read_text()
 
@@ -692,9 +708,9 @@ def test_paper_scheduled_isolates_decision_failure_from_settlement(monkeypatch):
 
     calls, beats = [], []
 
-    def boom(now):
-        calls.append("decide")
-        raise RuntimeError("decision failed")
+    def boom(now, *, policy):
+        calls.append(policy.version)
+        raise RuntimeError(f"decision failed {policy.version}")
 
     monkeypatch.setattr(ledger, "paper_decision_job", boom)
     monkeypatch.setattr(ledger, "paper_settlement_job", lambda now: calls.append("settle"))
@@ -705,6 +721,7 @@ def test_paper_scheduled_isolates_decision_failure_from_settlement(monkeypatch):
     monkeypatch.setattr(coredb, "cursor", fake_cursor)
     monkeypatch.setattr(coredb, "heartbeat", lambda cur, **kw: beats.append(kw))
     ledger.paper_strategy_scheduled()
-    assert calls == ["decide", "settle"]
-    assert beats[0]["status"] == "error" and "decision failed" in beats[0]["error"]
+    assert calls == ["execution-v1", "execution-v2-evening", "settle"]            # 各版本互相隔離，結算照跑
+    assert beats[0]["status"] == "error"
+    assert all(f"decision failed {v}" in beats[0]["error"] for v in calls[:2])
     assert beats[0]["source_key"] == "paper_strategy"
