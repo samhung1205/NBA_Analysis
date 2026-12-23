@@ -160,6 +160,7 @@
         ${SORTS.map(([k, label]) => `<button type="button" class="gp-sort" data-sort="${k}" aria-pressed="${state.sort === k}">${label}</button>`).join('')}
         <button type="button" class="p-btn gp-flip" data-flip>${anyOpen ? '全部收合' : '全部展開'}</button>
       </div>`;
+    NBA.scrollHint(toolbarEl.querySelector('.gp-cats'));
   }
 
   /* ----------------------------- 比賽列 ----------------------------- */
@@ -222,7 +223,7 @@
           ${kind.word ? `<span class="gr-kind">${[kind.word, kind.note].filter(Boolean).join('，')}</span>` : ''}
         </span>
         <span class="gr-lean" aria-hidden="true"><span class="gr-lean-axis"></span>${bar}</span>
-        <span class="gr-fav">${fav ? `<span>${esc(NBA.teamShort(fav.team))}</span> <span class="p-num">${pctFmt(fav.prob)}</span>` : '<span class="gr-muted">還沒有預測</span>'}</span>
+        <span class="gr-fav">${fav ? `<span>${esc(NBA.teamShort(fav.team))}</span> <span class="p-num">${pctFmt(fav.prob)}</span>` : `<span class="gr-muted">${g.status === 'scheduled' ? '還沒有預測' : '沒有賽前預測'}</span>`}</span>
         <span class="gr-pick">${kind.note ? `<span class="gr-kind-n">${kind.note}</span>` : ''}${pickCell(g)}</span>
         ${chevron(false)}
       </button>`;
@@ -261,9 +262,10 @@
           <span>${esc(NBA.teamShort(g.home))}勝 <span class="p-num">${pctFmt(fav.homeProb)}</span></span>
         </div>`;
     } else {
-      prob = '<p class="p-note">還沒有模型預測。</p>';
+      prob = `<p class="p-note">${NBA.noPrediction(g)}。</p>`;
     }
-    return `<div class="gr-score-col">${state}${team('away', '客')}${team('home', '主')}${prob}</div>`;
+    const split = NBA.splitNote(g);
+    return `<div class="gr-score-col">${state}${team('away', '客')}${team('home', '主')}${prob}${split ? `<p class="p-note gr-split-note">${esc(split)}</p>` : ''}</div>`;
   }
 
   const oddsTable = (g) => NBA.crossTable(g);
@@ -318,7 +320,7 @@
       const t = NBA.tpe(g.date_utc, false);
       const showTime = !(state.sort === 'time' && t === prevTime);
       prevTime = open ? null : t;
-      return `<article class="gr${open ? ' is-open' : ''}" data-game-id="${g.id}">${open ? openRow(g) : collapsedRow(g, showTime)}</article>`;
+      return `<article class="gr${open ? ' is-open' : ''}" data-game-id="${g.id}" aria-labelledby="gr-h-${g.id}"><h2 class="sr-only" id="gr-h-${g.id}">${esc(NBA.teamShort(g.away))} @ ${esc(NBA.teamShort(g.home))}</h2>${open ? openRow(g) : collapsedRow(g, showTime)}</article>`;
     }).join('');
     const header = list.length && !isOpen(list[0])
       ? `<div class="gr-row gr-hd" aria-hidden="true"><span>時間</span><span class="gr-teams"><span>客隊</span><span class="gr-hd-score">比分</span><span>主隊</span></span><span class="gr-hd-lean">勝率偏向哪一邊</span><span>模型看好</span><span class="gr-pick">${list.some((g) => g.status === 'scheduled') ? '模型過線選項' : '賽果'}</span></div>`
@@ -391,6 +393,7 @@
       state.ready = true;
       state.loaded = true;
       render();
+      NBA.announce(`${headlineEl.textContent}。${toolbarEl.hidden ? '' : `列出 ${shownGames().length} 場。`}`);
     } catch (e) {
       if (seq !== state.loadSeq) return;
       showError(date, e);
@@ -429,7 +432,7 @@
         better: `可能落在 ${Math.round(wl.accuracy_wilson_95[0] * 100)}% 到 ${Math.round(wl.accuracy_wilson_95[1] * 100)}% 之間。`,
       }[verdict];
       const brier = wl.brier != null
-        ? `機率評分 Brier <span class="p-num">${NBA.fixed(wl.brier, 3)}</span>，擲硬幣是 <span class="p-num">${NBA.fixed(wl.constant_50_brier ?? 0.25, 3)}</span>。`
+        ? `機率評分 Brier <span class="p-num">${NBA.fixed(wl.brier, 3)}</span>，擲硬幣是 <span class="p-num">${NBA.fixed(wl.constant_50_brier ?? 0.25, 3)}</span>，越低越準。`
         : '';
       modelEl.innerHTML = `
         <h2 id="model-recent-title" class="gp-model-title">模型最近準不準</h2>

@@ -121,6 +121,7 @@ const ledgerPage = (tab: 'bets' | 'bankroll') => (c: Context<{ Bindings: AppBind
         </div>
         <div id="lg-panel-bets" class="lg-panel" role="tabpanel" aria-labelledby="lg-tab-bets" hidden={tab !== 'bets'}>
           <div class="lg-main">
+            <p id="ledger-flash" class="lg-flash" role="status" tabindex={-1}></p>
             <div id="ledger-chart"></div>
             <div id="bets-root"><div class="p-placeholder" aria-hidden="true"><span></span><span></span><span></span></div></div>
           </div>
@@ -251,9 +252,9 @@ pages.get('/login', (c) => {
     <section id="login-page" class="lgn">
       <h1 class="p-h1 lgn-h1">個人帳號</h1>
       <p class="p-lede">登入後才能看我的帳本、記錄下注。帳號只給你自己使用，平台不會自動下注。</p>
-      <div class="lgn-modes" role="group" aria-label="登入或註冊">
-        <button type="button" class="p-btn" data-mode="login" aria-pressed="true">登入</button>
-        <button type="button" class="p-btn" data-mode="register" aria-pressed="false">註冊</button>
+      <div class="lgn-modes" role="group" aria-label="已有帳號或建立帳號">
+        <button type="button" class="p-btn" data-mode="login" aria-pressed="true">已有帳號</button>
+        <button type="button" class="p-btn" data-mode="register" aria-pressed="false">建立帳號</button>
       </div>
       <form id="auth-form" class="lg-form lgn-form">
         <label class="rec-field">

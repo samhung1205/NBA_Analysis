@@ -94,7 +94,7 @@
 
   function renderSummary() {
     if (!bankroll || bankroll.status === 'unavailable') {
-      summaryEl.innerHTML = bankroll ? '<p class="p-note">策略資金資料表還沒建立（migration 0008）。</p>' : '';
+      summaryEl.innerHTML = bankroll ? '<p class="p-note">策略資金資料表還沒建立。</p>' : '';
       return;
     }
     if (!bankroll.configured) {
@@ -103,7 +103,7 @@
       return;
     }
     const s = bankroll.summary;
-    if (!s) { summaryEl.innerHTML = '<h2 class="lg-cap-label">可用資金</h2><p class="p-note">資金摘要還在計算（排程每分鐘一次）。</p>'; return; }
+    if (!s) { summaryEl.innerHTML = '<h2 class="lg-cap-label">可用資金</h2><p class="p-note">資金摘要還在計算（每分鐘更新一次）。</p>'; return; }
     const used = Number(s.daily_risk_used_fraction);
     const cap = Number(s.daily_risk_cap_fraction);
     const share = Number.isFinite(used) && cap > 0 ? Math.min(1, Math.max(0, used / cap)) : 0;
@@ -316,6 +316,7 @@
       onConfirm: async (form) => {
         if (form.result.value === b.result) throw new Error('結果沒有變更');
         try { await NBA.patch(`/api/bets/${b.id}`, { result: form.result.value }); } catch (e) { throw new Error(e.data?.message || e.message); }
+        flash(`已把 #${b.id} 的結果改成「${label(RESULTS, form.result.value)}」。${RECALC_NOTE}`);
         reload();
       },
     });
@@ -332,6 +333,7 @@
         const reason = form.reason.value.trim();
         if (!reason) { form.reason.focus(); throw new Error('請填寫作廢原因'); }
         try { await NBA.post(`/api/bets/${b.id}/void`, { reason }); } catch (e) { throw new Error(e.data?.message || e.message); }
+        flash(`已作廢 #${b.id}，紀錄移到「已作廢」。${RECALC_NOTE}`);
         reload();
       },
     });
@@ -340,7 +342,7 @@
   function openCorrection(b) {
     const requestId = newRequestId();
     let needConfirm = null;
-    NBA.dialog({
+    const dlg = NBA.dialog({
       title: `更正注單 #${b.id}`,
       body: `${betSummary(b)}
         <p class="p-note">更正會建立一筆新紀錄並把舊紀錄標為「已更正」，不會覆寫原紀錄。</p>
@@ -366,29 +368,47 @@
           if (!form.querySelector('[name=ack]')?.checked) throw new Error('請先勾選確認');
           payload.confirm_override = true;
         }
+        let res;
         try {
-          await NBA.post(`/api/bets/${b.id}/correction`, payload);
+          res = await NBA.post(`/api/bets/${b.id}/correction`, payload);
         } catch (e) {
           if (e.status === 409 && e.data?.error === 'confirmation_required') {
             needConfirm = e.data;
             root.querySelector('.corr-confirm').innerHTML = `<div class="rec-confirm">${NBA.confirmationHtml(e.data, { stake, currency: cur() })}
               <label class="rec-check"><input name="ack" type="checkbox" class="check" />我確認更正後的內容就是實際下注</label></div>`;
             root.querySelector('.dlg-msg').textContent = '需要確認後再送出一次';
-            root.querySelector('[name=ack]').focus();
+            // 送出列黏在底部，先把確認區捲到中間，勾選框才不會被蓋住
+            root.querySelector('.corr-confirm').scrollIntoView({ block: 'center' });
+            root.querySelector('[name=ack]').focus({ preventScroll: true });
             return false;
           }
           throw new Error(e.data?.message || e.message);
         }
+        // 舊的那筆已被取代，焦點改放到新紀錄的「更正」
+        if (res?.id) refocus = { attr: 'data-fix', id: String(res.id) };
+        flash(`已更正：新紀錄 #${res?.id ?? ''} 取代 #${b.id}。${RECALC_NOTE}`);
         reload();
       },
     });
+    // 確認的是當時送出的內容：改了數字就要重新送出一次，先前的勾選不能沿用
+    ['odds', 'stake', 'line'].forEach((n) => dlg.form[n]?.addEventListener('input', () => {
+      if (!needConfirm) return;
+      needConfirm = null;
+      dlg.root.querySelector('.corr-confirm').innerHTML = '';
+      dlg.root.querySelector('.dlg-msg').textContent = '內容已改，請再送出一次';
+    }));
   }
+
+  /** 更正、作廢、結算成功後留在表格上方的訊息（role="status"，讀屏會念），下一次操作時換掉 */
+  const RECALC_NOTE = '額度與資金約一分鐘內更新。';
+  function flash(text) { $('ledger-flash').textContent = text; }
 
   // 對話框關閉後表格會重畫：把焦點還給同一筆的同一個按鈕（找不到就給分頁）
   let refocus = null;
   function restoreFocus() {
     if (!refocus || (document.activeElement && document.activeElement !== document.body)) return;
-    const el = betsRoot.querySelector(`[${refocus.attr}="${refocus.id}"]`) || $(`lg-tab-${tab}`);
+    // 原本那筆已不在列表（作廢、結算後被篩掉）：放到成功訊息上，畫面會捲到那裡
+    const el = betsRoot.querySelector(`[${refocus.attr}="${refocus.id}"]`) || ($('ledger-flash').textContent ? $('ledger-flash') : $(`lg-tab-${tab}`));
     refocus = null;
     el?.focus();
   }
@@ -406,6 +426,7 @@
     if (!t) return;
     const attr = ['data-fix', 'data-void', 'data-settle'].find((a) => t.hasAttribute(a));
     refocus = { attr, id: t.getAttribute(attr) };
+    flash('');
     const b = byId(t.dataset.fix || t.dataset.void || t.dataset.settle);
     if (!b) return;
     if (t.dataset.fix) openCorrection(b);
@@ -462,7 +483,7 @@
     form.market.addEventListener('change', syncSides);
     form.game_id.addEventListener('change', syncSides);
     // 改了金額 / 賠率 / 盤線就要重新驗證，先前的確認不能沿用
-    ['odds', 'stake', 'line'].forEach((n) => form[n].addEventListener('input', clearConfirm));
+    ['odds', 'stake', 'line', 'placed_at'].forEach((n) => form[n].addEventListener('input', clearConfirm));
     syncSides();
 
     form.addEventListener('submit', async (ev) => {
@@ -501,7 +522,7 @@
         form.reset();
         form.dataset.requestId = newRequestId();
         syncSides();
-        say('ok', `${res.replay ? '這筆先前已記錄' : '已記錄'} #${res.id}${comp ? `（${NBA.COMPLIANCE_TEXT[comp] || comp}）` : ''}；摘要約一分鐘內由 Python 重新計算。`);
+        say('ok', `${res.replay ? '這筆先前已記錄' : '已記錄'} #${res.id}${comp ? `（${NBA.COMPLIANCE_TEXT[comp] || comp}）` : ''}；摘要約一分鐘內更新。`);
         reload();
       } catch (e) {
         if (e.status === 409 && e.data?.error === 'confirmation_required') {
@@ -524,7 +545,7 @@
 
   function renderBankrollTables() {
     if (!bankroll || bankroll.status === 'unavailable') {
-      tablesEl.innerHTML = bankroll ? `<div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>策略資金資料表還沒建立。</strong>需要先套用 migration 0008。</p></div>` : '';
+      tablesEl.innerHTML = bankroll ? `<div class="p-error" role="alert"><p>${NBA.alertTag('錯誤')} <strong>策略資金資料表還沒建立。</strong>需要先更新伺服器的資料庫。</p></div>` : '';
       return;
     }
     if (!bankroll.configured) {
@@ -546,7 +567,7 @@
             <td>${e.bet_id ? `注單 #${e.bet_id}` : ''}${e.reverses_entry_id ? `沖銷 #${e.reverses_entry_id}` : ''}</td>
             <td class="t-wrap lg-reason">${esc(e.reason || '')}</td><td>${esc(who[e.recorded_by] || e.recorded_by)}</td></tr>`).join('')}</tbody>
         </table></div>
-        <p class="p-note">紀錄只能新增，不能修改或刪除；錯了請用「沖銷」。金額合計和可用資金由 Python 計算。</p>
+        <p class="p-note">紀錄只能新增，不能修改或刪除；錯了請用「沖銷」。金額合計和可用資金由系統計算，約一分鐘更新一次。</p>
       </section>
       <section aria-labelledby="lg-days-h" class="lg-days">
         <h2 class="lg-h3" id="lg-days-h">每日起始資金</h2>
@@ -612,7 +633,7 @@
         try {
           await NBA.post('/api/bankroll/entries', payload);
           // 成功訊息跨過重新載入保留（表單會重建）
-          brFlash = { ok: true, text: `已記錄${TYPE[t]}${payload.amount != null ? ' ' + yuan(payload.amount) : ''}；資金摘要約一分鐘內由 Python 重新計算。` };
+          brFlash = { ok: true, text: `已記錄${TYPE[t]}${payload.amount != null ? ' ' + yuan(payload.amount) : ''}；資金摘要約一分鐘內更新。` };
           reload();
         } catch (e) {
           throw new Error(BR_ERROR[e.data?.error] || e.data?.message || e.message);

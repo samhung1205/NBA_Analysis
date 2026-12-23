@@ -421,7 +421,14 @@ api.get('/sizing', async (c) => {
 api.get('/injuries/today', async (c) => {
   const db = await requestDb(c)
   const date = c.req.query('date') || todayTpe()
-  const rows = await q.getInjuriesByTpeDate(db, date)
+  const [rows, games] = await Promise.all([q.getInjuriesByTpeDate(db, date), q.getGamesByTpeDate(db, date)])
+  // 每隊當天的比賽（對手、開賽時間、連結用）；當天沒有比賽時是 null
+  const gameOf = (abbr: string) => {
+    const g = games.find((x: any) => x.home_abbr === abbr || x.away_abbr === abbr) as any
+    if (!g) return null
+    const home = g.home_abbr === abbr
+    return { id: Number(g.id), date_utc: g.date_utc, status: g.status, is_home: home, opponent_abbr: home ? g.away_abbr : g.home_abbr }
+  }
 
   // 依球隊分組，並標示主力缺陣警示
   const byTeam = new Map<string, any>()
@@ -430,6 +437,7 @@ api.get('/injuries/today', async (c) => {
     if (!byTeam.has(key)) {
       byTeam.set(key, {
         team: { id: r.team_id, abbr: r.team_abbr, name: r.team_name, name_zh: r.team_name_zh },
+        game: gameOf(key),
         players: [] as any[],
         key_players_out: 0,
       })

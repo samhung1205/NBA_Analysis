@@ -56,6 +56,10 @@
   // 選取列：同一個投注日重新整理或重開頁面後維持（只存在這個分頁）
   const SEL_KEY = 'nba.decision.selected.v1';
   function readSel(day) { try { const s = JSON.parse(sessionStorage.getItem(SEL_KEY) || 'null'); return s && s.day === day ? s.key : null; } catch { return null; } }
+  // 明細放在哪：左右放得下時在右邊（side）；放不下時接在選取列下方（inline），一開始不展開，先看得到整份清單
+  const page = $('decision-page');
+  const layoutOf = (w) => (w > 1000 ? 'side' : w > 860 ? 'inline-wide' : 'inline');
+  let layout = layoutOf(page.clientWidth || window.innerWidth);
   function saveSel(day, key) { try { sessionStorage.setItem(SEL_KEY, JSON.stringify({ day, key })); } catch { /* 不影響操作 */ } }
 
   // 跨物化穩定的機會鍵（opportunity id 依 snapshot 而變）：用於刷新後保留選取、焦點與草稿對應
@@ -93,12 +97,12 @@
     switch (h.kind) {
       case 'no_games': return '選其他日期，或到今日賽事看賽程。';
       case 'not_materialized':
-        return d.status === 'unavailable' ? '決策資料表還沒建立（migration 0008）；下面只列賽程，不顯示任何金額。'
-          : '排程每分鐘產生一次決策檢視；產生前不顯示任何可下金額。';
+        return d.status === 'unavailable' ? '決策資料表還沒建立；下面只列賽程，不顯示任何金額。'
+          : '決策資料每分鐘更新一次；產生前不顯示任何可下金額。';
       case 'recalculating': {
         const parts = [];
         if ((rs.reasons || []).some((r) => r !== 'materialization_stale')) parts.push('剛記錄的下注或資金異動還沒納入計算，約一分鐘內更新。');
-        if (rs.materialization_stale) parts.push(`決策檢視超過 10 分鐘沒有更新（最後確認 ${ago(d.last_confirmed_at)}）。`);
+        if (rs.materialization_stale) parts.push(`決策資料超過 10 分鐘沒有更新（最後確認 ${ago(d.last_confirmed_at)}）。`);
         return parts.join('') + '更新前不顯示可下金額，下面的期望值仍可參考。';
       }
       case 'no_bankroll': return '沒有策略資金就算不出可下金額；下面只列期望值，不顯示金額。';
@@ -135,7 +139,7 @@
     const items = []; // [警示標籤（可空）, 說明]
     const h = NBA.decisionHeadline(d, dayWord(d.betting_day));
     const rs = d.risk_state || {};
-    if (rs.materialization_stale && h.kind !== 'recalculating') items.push(['過期', `決策檢視超過 10 分鐘沒有更新（最後確認 ${esc(ago(d.last_confirmed_at))}），額度暫不視為有效。`]);
+    if (rs.materialization_stale && h.kind !== 'recalculating') items.push(['過期', `決策資料超過 10 分鐘沒有更新（最後確認 ${esc(ago(d.last_confirmed_at))}），額度暫不視為有效。`]);
     if (d.bankroll && d.bankroll.configured === false && h.kind !== 'no_bankroll') items.push(['', '尚未設定策略資金：只顯示期望值，不產生可下金額。<a href="/ledger">前往我的帳本</a>']);
     if (d.actual_exposure?.incomplete) items.push(['資料不完整', '實際下注紀錄有缺漏，已下注比例可能低估，暫停新的可下額度。']);
     if (d.actual_exposure?.day_over_limit) items.push(['超過上限', `這個投注日已下注 ${pct(d.actual_exposure.day_fraction)}，超過上限 ${pct(d.actual_exposure.max_day_fraction, 0)}；剩餘 0（不修改已下注紀錄）。`]);
@@ -160,7 +164,7 @@
       ? `<button type="button" class="p-btn" data-draft="goto">前往 ${esc(dr.betting_day)} 繼續</button>`
       : hit ? '<button type="button" class="p-btn" data-draft="resume">繼續記錄</button>'
         : `<a class="p-btn" href="/bets?game_id=${encodeURIComponent(dr.game_id)}">改用手動記錄</a>`;
-    const gone = !otherDay && !hit ? '原選項已不在目前的決策板（可能已重新物化或盤口變動）。' : '';
+    const gone = !otherDay && !hit ? '原選項已不在目前的清單，可能是盤口變動。' : '';
     return `<li class="dc-draft" role="status">
       <p>有一筆還沒送出的下注記錄：<strong>${esc(dr.label)}</strong>${otherDay ? `（${esc(dr.betting_day)}）` : ''}，${esc(ago(new Date(dr.saved_at).toISOString()))}填寫。${gone}</p>
       <span class="dc-draft-act">${action}<button type="button" class="p-btn" data-draft="discard">捨棄</button></span>
@@ -194,10 +198,12 @@
   /* ----------------------------- 選項表 ----------------------------- */
 
   function filters(rows, d) {
-    const count = (k) => NBA.decisionFilter(rows, k).length;
+    // 額度重算或過期時不能說有幾個可下
+    const openValid = !!d.risk_state?.capacity_valid;
+    const count = (k) => (k === 'open' && !openValid ? 0 : NBA.decisionFilter(rows, k).length);
     const btn = (k, label) => {
       const n = count(k);
-      return `<button type="button" class="dc-filter" data-filter="${esc(k)}" aria-pressed="${filterKey === k}"${n ? '' : ' disabled'}>${esc(label)} <span class="p-num">${n}</span></button>`;
+      return `<button type="button" class="dc-filter" data-filter="${esc(k)}" aria-pressed="${filterKey === k}"${n ? '' : ' disabled'}>${esc(label)} <span class="p-num">${k === 'open' && !openValid ? '—' : n}</span></button>`;
     };
     const games = (d.games || []).filter((g) => (g.taiwan || []).length);
     let per = '';
@@ -211,7 +217,7 @@
       per = games.map((g) => btn(`game:${g.game_id}`, matchupShort(g))).join('');
     }
     return `<div class="dc-filters" role="group" aria-label="篩選選項">
-      <div class="dc-filter-main">${btn('all', '全部選項')}${btn('cross', '模型過線')}${btn('full', '全場')}${btn('h1', '上半場')}</div>
+      <div class="dc-filter-main">${btn('all', '全部選項')}${btn('open', '可下')}${btn('cross', '模型過線')}${btn('full', '全場')}${btn('h1', '上半場')}</div>
       ${per ? `<div class="dc-filter-games">${per}</div>` : ''}
     </div>`;
   }
@@ -224,7 +230,7 @@
       <td class="dc-c-wide">${esc(matchupShort(g))}</td>
       <td class="dc-c-wide">${esc(MARKET[o.market] || o.market)}</td>
       <th scope="row" class="dc-c-pick">
-        <button type="button" class="dc-pick" data-sel="${k}" data-fk="sel|${k}" aria-pressed="${selected}">
+        <button type="button" class="dc-pick" data-sel="${k}" data-fk="sel|${k}" ${layout === 'side' ? `aria-pressed="${selected}"` : `aria-expanded="${selected}"`}>
           <span class="dc-pick-sub">${esc(matchupShort(g))}・${esc(MARKET[o.market] || o.market)}</span>
           <span class="dc-pick-main">${esc(sidePlain(o, g))}</span>
         </button>
@@ -265,12 +271,12 @@
       return `<li><a href="/games/${encodeURIComponent(g.game_id)}">${esc(matchupShort(g))}</a>，${esc(g.tipoff_display || '')}：${esc(state)}${g.taiwan_odds_reason ? `（${esc(g.taiwan_odds_reason)}）` : ''}${why.length ? `；${esc(why.join('、'))}` : ''}</li>`;
     });
     return list.length ? `<div class="dc-missing"><h3 class="dc-h3">沒有台彩選項的比賽</h3><ul class="dc-notes">${list.join('')}</ul>
-      <p class="p-note">沒有台彩盤口就沒有可下的選項，不會用國際盤代替。設定與 HAR 備援見<a href="/static/twsport-sync-help.html">同步助手說明</a>。</p></div>` : '';
+      <p class="p-note">沒有台彩盤口就沒有可下的選項，不會用國際盤代替。設定和手動匯入方式見<a href="/static/twsport-sync-help.html">同步助手說明</a>。</p></div>` : '';
   }
 
   function renderBoard(d) {
     if (!d.games.length) {
-      gamesEl.innerHTML = `<p class="p-body">${esc(d.betting_day)}（台灣日期）沒有賽事。賽季中如果是空的，請到<a href="/status">系統狀態</a>確認賽程排程。</p>`;
+      gamesEl.innerHTML = `<p class="p-body">${esc(d.betting_day)}（台灣日期）沒有賽事。賽季中如果是空的，請到<a href="/status">系統狀態</a>看賽程有沒有更新。</p>`;
       return;
     }
     const all = NBA.decisionOpps(d);
@@ -278,30 +284,35 @@
       gamesEl.innerHTML = `<h2 class="p-h2">台彩選項</h2>${missingNotes(d)}`;
       return;
     }
-    // 篩選沒有內容，或這天只有一場有選項（沒有逐場按鈕可以取消）時，回到全部
+    // 額度重算中不留在「可下」；篩選沒有內容，或這天只有一場有選項（沒有逐場按鈕可以取消）時，回到全部
     const onlyGame = filterKey.startsWith('game:') && (d.games || []).filter((g) => (g.taiwan || []).length).length < 2;
-    if (filterKey !== 'all' && (onlyGame || !NBA.decisionFilter(all, filterKey).length)) filterKey = 'all';
+    if (filterKey !== 'all' && (onlyGame || (filterKey === 'open' && !d.risk_state?.capacity_valid) || !NBA.decisionFilter(all, filterKey).length)) filterKey = 'all';
     syncGameParam();
     const rows = NBA.decisionFilter(all, filterKey);
     if (!rows.some(({ o }) => oppKey(o) === selKey)) {
       const remembered = readSel(d.betting_day);
-      selKey = rows.some(({ o }) => oppKey(o) === remembered) ? remembered : oppKey((rows.find(({ o }) => isOpen(o)) || rows[0]).o);
+      selKey = rows.some(({ o }) => oppKey(o) === remembered) ? remembered
+        : layout === 'side' ? oppKey((rows.find(({ o }) => isOpen(o)) || rows[0]).o) : null;
     }
     const sel = rows.find(({ o }) => oppKey(o) === selKey);
+    const side = layout === 'side';
+    const inlineDetail = sel && !side ? `<tr class="dc-inline"><td colspan="${layout === 'inline' ? 3 : 7}">
+        <div class="dc-detail" id="dc-detail" role="region" aria-labelledby="dc-detail-h">${detail(sel.o, sel.g, d)}</div></td></tr>` : '';
     gamesEl.innerHTML = `
       <h2 class="sr-only">台彩選項</h2>
       ${filters(all, d)}
       <div class="dc-grid">
         <div class="dc-table-wrap">
           <div class="p-scroll"><table class="p-table x-table dc-table">
-            <caption class="sr-only">台彩選項，依期望值由高到低；選取一列在旁邊看明細</caption>
+            <caption class="sr-only">台彩選項，依期望值由高到低；${side ? '選取一列在旁邊看明細' : '選取一列在下方展開明細'}</caption>
             <thead><tr><th scope="col" class="dc-c-wide">對戰</th><th scope="col" class="dc-c-wide">玩法</th><th scope="col">選項</th><th scope="col" class="t-num dc-c-wide">賠率</th><th scope="col" class="t-num dc-c-wide">損益兩平</th><th scope="col" class="t-num">模型</th><th scope="col" class="t-ev">期望值</th></tr></thead>
-            <tbody>${rows.map(({ o, g }) => optionRow(o, g, oppKey(o) === selKey)).join('')}</tbody>
+            <tbody>${rows.map(({ o, g }) => optionRow(o, g, oppKey(o) === selKey) + (oppKey(o) === selKey ? inlineDetail : '')).join('')}</tbody>
           </table></div>
           ${missingNotes(d)}
         </div>
-        <aside class="dc-detail" id="dc-detail" aria-labelledby="dc-detail-h">${sel ? detail(sel.o, sel.g, d) : ''}</aside>
+        ${side ? `<aside class="dc-detail" id="dc-detail" aria-labelledby="dc-detail-h">${sel ? detail(sel.o, sel.g, d) : ''}</aside>` : ''}
       </div>`;
+    gamesEl.querySelectorAll('.dc-filter-main, .dc-filter-games').forEach((el) => NBA.scrollHint(el));
   }
 
   /* ----------------------------- 明細 ----------------------------- */
@@ -318,6 +329,13 @@
     return o.status_text?.zh ? `${o.status_text.zh}。` : '目前沒有可下金額。';
   }
 
+  /** 主力缺陣寫出是誰；舊回應沒有名單時只寫人數 */
+  function absenceNotes(g) {
+    const list = g.key_absence_players || [];
+    if (!list.length) return g.key_absences ? [`這場有 ${g.key_absences} 位主力缺陣，詳見傷病頁`] : [];
+    return list.map((p) => `${short(p.team_abbr)}主力 ${p.name || '未具名球員'} ${NBA.INJURY_STATUS_ZH[p.status] || p.status}`);
+  }
+
   function detail(o, g, d) {
     const k = oppKey(o);
     const cross = NBA.isCrossing(o);
@@ -326,7 +344,7 @@
     const warn = [
       ...(o.warnings || []).filter((w) => w !== 'seed_fixture').map((w) => NBA.reasonText(w, ctx)),
       ...((g.prediction?.data_quality_flags) || []).filter((f) => f !== 'seed_fixture').map((f) => NBA.reasonText(f, ctx)),
-      ...(g.key_absences ? [`這場有 ${g.key_absences} 位主力缺陣，詳見傷病頁`] : []),
+      ...absenceNotes(g),
     ];
     const valid = !!o.capacity_valid;
     const e = d.actual_exposure || {};
@@ -347,6 +365,7 @@
         <div><p class="dc-d-label">期望值</p><p class="dc-d-evnum p-num${isOpen(o) ? ' p-red' : ''}">${esc(NBA.signedPct(o.ev_per_unit))}</p></div>
         <div class="dc-d-odds"><p class="dc-d-label">台彩賠率</p><p class="dc-d-oddsnum p-num">${NBA.odds(o.decimal_odds)}</p></div>
       </div>
+      ${o.odds_fetched_at && !NBA.isStaleOpp(o) ? `<p class="p-note dc-d-asof">這是 ${esc(NBA.tpe(o.odds_fetched_at))} 抓的賠率，開賽前可能會變。${isOpen(o) ? `下注前先核對台彩：盤線不同，或賠率低於 ${NBA.odds(o.decimal_odds)}，就先重新同步。` : ''}</p>` : ''}
       ${NBA.crossChart(o, { actionable: isOpen(o) })}
       <p class="dc-d-probs"><span>要贏過 <span class="p-num">${push ? '—' : pct(o.raw_implied_prob)}</span></span><span>模型 <span class="p-num">${pct(o.model_prob)}</span></span></p>
       ${anchorDetail(o)}
@@ -359,6 +378,7 @@
         <div class="dc-kv-strong"><dt>目前可下</dt><dd class="p-num">${esc(stake)}</dd></div>
       </dl>
       ${valid ? '' : `<p class="p-note dc-d-why">${esc(stakeReason(o, d))}</p>`}
+      <p class="p-note dc-d-why">Kelly 是用勝率和賠率算出來的下注比例；只用四分之一，比較保守。</p>
       ${reasons.length ? `<p class="p-note">原因：${esc(reasons.join('、'))}</p>` : ''}
       ${warn.length ? `<h3 class="dc-h3">先留意</h3><ul class="dc-notes">${warn.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : ''}
       <div class="dc-d-actions">
@@ -396,16 +416,20 @@
       </details>` : ''}`;
   }
 
+  const rowEl = (key) => gamesEl.querySelector(`tr[data-k="${CSS.escape(key)}"]`);
+  /** reveal：把那一列捲到畫面上方（底部列的「下一個可下」、恢復草稿）；一般點選時那一列留在原位，不跳動 */
   function select(key, { focus = false, reveal = false } = {}) {
-    selKey = key;
-    if (board) saveSel(board.betting_day, key);
+    const before = rowEl(key)?.getBoundingClientRect().top;
+    // 明細接在列下方時，再點一次就收起來
+    selKey = layout !== 'side' && !reveal && key === selKey ? null : key;
+    if (board) saveSel(board.betting_day, selKey);
     renderBoard(board);
     renderDock(board);
-    if (focus) gamesEl.querySelector(`[data-fk="${CSS.escape(`sel|${key}`)}"]`)?.focus();
-    if (reveal && window.matchMedia('(max-width: 899px)').matches) {
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      $('dc-detail')?.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
-    }
+    if (focus) gamesEl.querySelector(`[data-fk="${CSS.escape(`sel|${key}`)}"]`)?.focus({ preventScroll: true });
+    const row = rowEl(key);
+    if (reveal) row?.scrollIntoView({ block: 'start' });
+    else if (layout !== 'side' && before != null && row) window.scrollBy(0, row.getBoundingClientRect().top - before);
+    else row?.scrollIntoView({ block: 'nearest' });
   }
 
   /* --------------------------- 手機底部額度列 --------------------------- */
@@ -421,7 +445,7 @@
     const valid = !!d.risk_state?.capacity_valid;
     let value;
     let sub;
-    if (!d.materialized) { value = '—'; sub = '決策檢視還沒產生'; }
+    if (!d.materialized) { value = '—'; sub = '決策資料還沒產生'; }
     else if (!valid) { value = '重新計算中'; sub = '更新前不顯示可下金額'; }
     else if (e.remaining_day_amount == null) { value = '—'; sub = '沒有可下金額'; }
     else { value = yuan(e.remaining_day_amount); sub = `已用 ${pct(e.day_fraction, 0)}，上限 ${pct(e.max_day_fraction, 0)}`; }
@@ -529,7 +553,7 @@
       ? `${yuan(o.suggested_stake_amount)}（投注日起始資金 ${yuan(o.day_start_bankroll)} 的 ${pct(o.user_adjusted_fraction, 2)}）`
       : '—（目前額度無法驗證）';
     const context = primary ? '' : `
-        <p class="rec-context">目前狀態：${esc(groupZh)}${valid ? '' : '（額度無法驗證）'}。送出時由伺服器依最新狀態判斷合規；不符合策略時會先要求你確認。</p>`;
+        <p class="rec-context">目前狀態：${esc(groupZh)}${valid ? '' : '（額度無法驗證）'}。送出時會用最新的額度再檢查一次；超出時會先請你確認。</p>`;
     const fill = valid && o.suggested_stake_amount != null
       ? `<button type="button" class="p-btn rec-fill" data-fill="${Number(o.suggested_stake_amount)}">帶入建議上限 ${esc(yuan(o.suggested_stake_amount))}</button>` : '';
     modalRoot.innerHTML = `
@@ -583,6 +607,7 @@
     form.odds.addEventListener('input', syncOddsNote);
     form.querySelector('[data-fill]')?.addEventListener('click', (ev) => {
       form.stake.value = ev.currentTarget.dataset.fill;
+      form.stake.dispatchEvent(new Event('input', { bubbles: true })); // 和手動改金額一樣清掉舊警告
       form.stake.dispatchEvent(new Event('input', { bubbles: true }));
       form.stake.focus();
     });
@@ -594,6 +619,15 @@
     }));
     (form.stake.value ? $('rec-submit') : form.stake).focus();
     let needConfirm = null;
+    // 確認的是當時送出的內容：賠率、金額或時間改了就要重新檢查，先前的警告和勾選不能沿用
+    const clearConfirm = () => {
+      if (!needConfirm) return;
+      needConfirm = null;
+      $('rec-confirm').hidden = true;
+      $('rec-confirm').innerHTML = '';
+      say('', '內容已改，送出時會重新檢查額度');
+    };
+    ['odds', 'stake', 'placed_at'].forEach((n) => form[n].addEventListener('input', clearConfirm));
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       if (!form.odds.value || !form.stake.value) { say('error', '請填實際賠率和金額'); (form.odds.value ? form.stake : form.odds).focus(); return; }
@@ -751,6 +785,7 @@
       renderHealth(board);
       renderDock(board);
       if (keep) restoreView(keep);
+      else NBA.announce(`${headlineEl.textContent}。`);
       if (resumeAfterLoad) { resumeAfterLoad = false; resumeDraft(); }
     } catch (e) {
       if (seq !== loadSeq) return;
@@ -777,7 +812,7 @@
     if (!hit) return;
     // 先選到那一列，關閉視窗時焦點才回得去
     filterKey = 'all';
-    select(oppKey(hit.o));
+    select(oppKey(hit.o), { reveal: true });
     openRecord(hit.o.id, null, dr);
   }
 
@@ -796,9 +831,9 @@
       return;
     }
     if (ev.target.closest('[data-act="refresh"]')) { load(currentDate); return; }
-    if (ev.target.closest('a, summary, details, .dc-detail')) return;
+    if (ev.target.closest('a, summary, details, .dc-detail, .dc-inline')) return;
     const row = ev.target.closest('tr[data-k]');
-    if (row) select(row.dataset.k, { focus: true, reveal: true });
+    if (row) select(row.dataset.k, { focus: true });
   });
   gamesEl.addEventListener('change', (ev) => {
     if (ev.target.id !== 'dc-game-filter') return;
@@ -831,6 +866,16 @@
     if (act === 'resume') resumeDraft();
     else if (act === 'next') jumpToNextActionable();
   });
+
+  // 寬度跨過斷點時換明細的位置
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      const next = layoutOf(page.clientWidth);
+      if (next === layout) return;
+      layout = next;
+      if (board && !modalRoot.innerHTML) { const v = captureView(); renderBoard(board); restoreView(v); }
+    }).observe(page);
+  }
 
   const pick = (date) => { autoDate = false; load(date); };
   tabs.forEach((t) => t.addEventListener('click', () => pick(NBA.tpeDateStr(Number(t.dataset.dday)))));

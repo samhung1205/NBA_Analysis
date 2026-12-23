@@ -9,7 +9,7 @@ import { THEME_HEAD, THEME_SWITCH } from './lib/theme'
  * - 導覽 5 項；系統狀態移到頁尾連結（/status 保留）。
  * - 舊 nav key（bets / bankroll）歸到「我的帳本」。
  */
-const NAV_ITEMS = [
+export const NAV_ITEMS = [
   { key: 'games', href: '/', label: '今日賽事', short: '賽事' },
   { key: 'decision', href: '/decision', label: '決策中心', short: '決策' },
   { key: 'injuries', href: '/injuries', label: '傷病', short: '傷病' },
@@ -96,6 +96,7 @@ export const renderer = jsxRenderer(({ children, Layout, ...props }) => {
           ))}
         </nav>
 
+        <div id="nba-live" class="sr-only" role="status"></div>
         <script src="/static/js/theme.js"></script>
         <script src="/static/js/common.js"></script>
         {bodyScript ? <script src={bodyScript}></script> : null}

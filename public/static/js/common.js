@@ -163,14 +163,14 @@ const NBA = {
     return `${Number(v).toLocaleString('zh-TW', { maximumFractionDigits: 2 })}${cur ? ' ' + this.esc(cur) : ''}`;
   },
   COMPLIANCE_TEXT: {
-    compliant: '符合策略', user_override: '超出額度（已確認）', missing_context: '缺少風險脈絡（額度無法驗證）',
-    outside_model: '模型外（非可操作機會）', manual_unlinked: '手動記錄（未連結機會）', legacy: '舊版紀錄',
+    compliant: '符合策略', user_override: '超出額度（已確認）', missing_context: '額度無法驗證',
+    outside_model: '不是可下的選項', manual_unlinked: '手動記錄（未連結機會）', legacy: '舊版紀錄',
   },
   ORIGIN_TEXT: {
     platform_opportunity: '決策中心機會', paper_decision: '前瞻驗證機會', manual_unlinked: '手動記錄', legacy_unlinked: '舊版紀錄',
   },
   DECISION_STATUS_TEXT: {
-    qualified: '可操作', already_recorded: '已記錄過', no_positive_ev: '無正 EV', stale_odds: '盤口過舊',
+    qualified: '可下', already_recorded: '已記錄過', no_positive_ev: '期望值不為正', stale_odds: '盤口過舊',
     no_prediction: '尚無可用預測', no_odds: '沒有台彩盤口', unsupported: '不支援的玩法', risk_cap_reached: '額度已用完',
     actual_exposure_over_limit: '實際下注已超過上限', bankroll_unavailable: '尚未設定策略資金', data_incomplete: '資料不完整',
     anchor_not_supported: '國際盤不支持', anchor_unavailable: '國際盤無法檢核',
@@ -202,8 +202,8 @@ const NBA = {
     const dq = this.DATA_QUALITY_TEXT[head];
     if (dq && (tail === undefined || team)) return dq.replace('{隊}', team || '有一隊');
     const fixed = {
-      decision_board_not_materialized: '決策檢視尚未產生（排程每分鐘物化）', migration_0008_not_applied: '決策中心資料表尚未建立',
-      no_prediction: '尚無可用預測', no_taiwan_odds: '沒有台彩盤口', no_positive_ev: '無正 EV', stale_odds: '盤口過舊',
+      decision_board_not_materialized: '決策資料還沒產生（每分鐘更新一次）', migration_0008_not_applied: '決策中心資料表尚未建立',
+      no_prediction: '尚無可用預測', no_taiwan_odds: '沒有台彩盤口', no_positive_ev: '期望值不為正', stale_odds: '盤口過舊',
       no_remaining_game_capacity: '同場額度已用完', no_remaining_daily_capacity: '當日額度已用完', risk_cap_reached: '額度已用完',
       game_started: '比賽已開始', market_closed: '盤口已關閉', bankroll_not_configured: '尚未設定策略資金',
       game_capacity_scaled_with_actual_exposure: '同場額度已依實際下注縮小', daily_capacity_scaled_with_actual_exposure: '當日額度已依實際下注縮小',
@@ -224,27 +224,27 @@ const NBA = {
     const [head, tail] = String(code).split(':');
     const map = {
       bankroll_not_configured: '尚未設定策略資金，無法驗證額度',
-      decision_board_not_materialized: '這個 betting day 的決策檢視尚未產生，無法驗證額度',
+      decision_board_not_materialized: '這個投注日的決策資料還沒產生，無法驗證額度',
       risk_recalculation_pending: '風險額度正在重新計算，暫時無法驗證',
-      day_start_unavailable: '當日起始資金（day-start）尚未凍結，無法驗證額度',
+      day_start_unavailable: '當日起始資金還沒定下來，無法驗證額度',
       exceeds_risk_v1_single_bet_limit: `${you}超過單筆上限 ${this.money(L.max_bet_amount, cur)}`,
       exceeds_risk_v1_daily_remaining: `${you}超過當日剩餘額度 ${this.money(L.remaining_day_amount, cur)}`,
       exceeds_risk_v1_game_remaining: `${you}超過同場剩餘額度 ${this.money(L.remaining_game_amount, cur)}`,
-      game_not_in_decision_board: '這場比賽不在目前的決策板',
+      game_not_in_decision_board: '這場比賽不在目前的決策資料裡',
       game_capacity_unavailable: '這場比賽的同場額度無法取得',
-      opportunity_not_in_current_board: '這個機會已不在目前的決策板（可能已重新物化）',
+      opportunity_not_in_current_board: '這個選項已不在目前的清單，可能是盤口變動或資料剛更新',
       already_recorded_no_top_up: '這個機會已記錄過下注，不再補單',
       above_decision_v1_proposed_capacity: `${you}高於建議新增額度 ${this.money(L.max_additional_stake_amount, cur)}`,
       placed_after_tipoff: '下注時間在開賽之後',
-      correction_not_revalidated: '更正後的金額 / 賠率尚未重新驗證額度',
-      replacement_capacity_not_materialized: '更正後的額度尚未由 Python 重新計算',
+      correction_not_revalidated: '目前的額度包含舊的那筆，所以還不能判斷更正後有沒有超過單筆、同場或單日上限',
+      replacement_capacity_not_materialized: '送出後約一分鐘會重新計算，到時在決策中心看剩餘額度',
       bets_or_bankroll_changed: '下注或資金剛有變動，額度需要重新計算',
       ledger_changed: '資金異動尚未納入計算',
       bankroll_account_changed: '資金帳戶剛有變動',
       bet_records_changed: '下注紀錄剛有變動',
       materialization_stale: '決策檢視超過 10 分鐘未更新',
     };
-    if (head === 'opportunity_not_qualified') return `這個機會目前不是可操作狀態（${this.DECISION_STATUS_TEXT[tail] || tail}）`;
+    if (head === 'opportunity_not_qualified') return `這個選項目前不可下（${this.DECISION_STATUS_TEXT[tail] || tail}）`;
     return map[code] || code;
   },
 
@@ -253,7 +253,7 @@ const NBA = {
     const comp = data.compliance_if_confirmed;
     const title = comp === 'user_override' ? '超出建議額度：需要你確認並填寫原因'
       : comp === 'missing_context' ? '目前無法驗證風險額度'
-        : comp === 'outside_model' ? '這不是目前可操作的機會' : '需要你確認';
+        : comp === 'outside_model' ? '這個選項目前不可下' : '需要你確認';
     const items = [...(data.checks || []), ...(data.warnings || [])].map((c) => `<li>${this.esc(this.checkText(c, { ...ctx, limits: data.limits }))}</li>`).join('');
     return `<p class="rec-confirm-title">${title}</p>
       ${items ? `<ul class="rec-confirm-list">${items}</ul>` : ''}
@@ -732,10 +732,48 @@ const NBA = {
   topContributions(features, k = 8) {
     const list = Array.isArray(features?.contributions) ? features.contributions : [];
     return list
-      .map((c) => ({ label: String(c.label || c.feature || c.name || ''), value: Number(c.value) }))
+      .map((c) => ({ label: String(c.label || c.feature || c.name || ''), feature: c.feature || null, value: Number(c.value) }))
       .filter((c) => Number.isFinite(c.value))
       .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
       .slice(0, k);
+  },
+  /** 中文句子裡夾英文或數字開頭／結尾的詞，前後各補一個空格（以 Elo 差距最明顯） */
+  spaced(s) {
+    const t = String(s ?? '');
+    return `${/^[A-Za-z0-9]/.test(t) ? ' ' : ''}${t}${/[A-Za-z0-9]$/.test(t) ? ' ' : ''}`;
+  },
+  /**
+   * 因素背後的事實：只讀預測當時存下的值（features），沒有存的因素回傳空字串，不自己算。
+   * 休息天數和模型一樣以小時計，畫面取整數；0 天是背靠背。
+   */
+  factorFact(row, game) {
+    const f = game?.prediction?.features || {};
+    // 舊版預測沒有 feature 代碼，休息天數的算法也不同，只認得出 Elo
+    const key = row.feature || (row.label === 'Elo 差距' ? 'elo_diff' : '');
+    const ok = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+    const pair = (a, h, fmt) => (ok(a) && ok(h) ? `${this.teamShort(game.away)}${fmt(Number(a))}，${this.teamShort(game.home)}${fmt(Number(h))}` : '');
+    if (key === 'rest_diff' || key === 'b2b_diff') return pair(f.rest_days_away, f.rest_days_home, (v) => (Math.round(v) <= 0 ? '背靠背' : `休 ${Math.round(v)} 天`));
+    if (key === 'elo_diff') return pair(f.elo_away, f.elo_home, (v) => ` ${Math.round(v)}`);
+    if (key === 'form10_diff') return pair(f.form_away_last10, f.form_home_last10, (v) => `近 10 場勝率 ${this.pct(v, 0)}`);
+    if (key.startsWith('inj_')) {
+      const [a, h] = [f.injuries?.away, f.injuries?.home];
+      return a?.known && h?.known ? pair(a.n_out, h.n_out, (v) => `確定缺陣 ${v} 人`) : '';
+    }
+    return '';
+  },
+  /** 預測比分和勝率看好不同隊時的說明（兩者分開計算）；整數比分相同或方向一致時回傳空字串 */
+  splitNote(game) {
+    const fav = this.favorite(game);
+    const sc = this.predictedScore(game);
+    if (!fav || !sc) return '';
+    const [h, a] = [this.wholeScore(sc.home), this.wholeScore(sc.away)];
+    if (h === a || (h > a ? 'home' : 'away') === fav.side) return '';
+    const other = this.teamShort(game[fav.side === 'home' ? 'away' : 'home']);
+    return `預測比分是${other}多一點，勝率卻略偏${this.teamShort(fav.team)}：兩者分開計算，實力接近時可能不同邊。看好哪一隊以勝率為準。`;
+  },
+  /** 沒有預測時的說法：已開賽或結束的比賽不會再有賽前預測，不寫「還沒有」 */
+  noPrediction(game) {
+    return game?.status === 'scheduled' ? '還沒有模型預測' : '沒有賽前預測';
   },
   /** 因素說明句：幾項偏向看好的一邊、最明顯的兩項、對另一邊有利的項目 */
   contributionText(rows, game) {
@@ -750,8 +788,8 @@ const NBA = {
     const n = rows.length;
     if (!pro.length) return `影響最大的 ${n} 項因素沒有一項偏向${favT}。`;
     let s = `影響最大的 ${n} 項因素${pro.length === n ? `都偏向${favT}` : `有 ${pro.length} 項偏向${favT}`}，`
-      + `以${pro.slice(0, 2).map((r) => r.label).join('和')}最明顯。`;
-    if (con.length && con.length <= 2) s += `只有${con.map((r) => r.label).join('和')}對${otherT}有利。`;
+      + `以${pro.slice(0, 2).map((r) => this.spaced(r.label)).join('和')}最明顯。`;
+    if (con.length && con.length <= 2) s += `只有${con.map((r) => this.spaced(r.label)).join('和')}對${otherT}有利。`;
     else if (con.length) s += `另外 ${con.length} 項對${otherT}有利。`;
     return s;
   },
@@ -851,7 +889,7 @@ const NBA = {
   },
 
   /* ---------------- 決策中心（SPEC §7）：只讀 /api/decision-board 已物化的值 ---------------- */
-  DECISION_GROUP_ZH: { actionable: '可操作', review: '需檢視', recorded: '已記錄', blocked: '受阻', inactive: '不可下', diagnostic: '國際盤診斷' },
+  DECISION_GROUP_ZH: { actionable: '可下', review: '需檢視', recorded: '已記錄', blocked: '受阻', inactive: '不可下', diagnostic: '國際盤診斷' },
   /** 金額：台幣寫「N 元」，其他幣別沿用 money */
   yuan(v, cur = 'TWD') {
     if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '—';
@@ -886,8 +924,9 @@ const NBA = {
       return String(a.g.tipoff_utc).localeCompare(String(b.g.tipoff_utc)) || (a.o.display_rank ?? 0) - (b.o.display_rank ?? 0);
     });
   },
-  /** 篩選：all / cross / full / h1 / game:<id> */
+  /** 篩選：all / open / cross / full / h1 / game:<id> */
   decisionFilter(rows, key) {
+    if (key === 'open') return rows.filter(({ o }) => this.isActionable(o));
     if (key === 'cross') return rows.filter(({ o }) => this.isCrossing(o));
     if (key === 'full') return rows.filter(({ o }) => !String(o.market || '').startsWith('h1_'));
     if (key === 'h1') return rows.filter(({ o }) => String(o.market || '').startsWith('h1_'));
@@ -957,7 +996,7 @@ const NBA = {
   HEALTH_NAME: {
     taiwan_odds: '台彩賠率', predictions: '模型預測', injuries: '傷病報告', schedule: '賽程與比分',
     odds_api: '國際盤（診斷）', pricing: '定價', sizing: '理論注碼', paper_strategy: '前瞻驗證策略',
-    decision_board: '決策物化', bankroll: '策略資金', actual_exposure: '實際下注彙總',
+    decision_board: '決策資料', bankroll: '策略資金', actual_exposure: '實際下注彙總',
   },
   HEALTH_STATE: { healthy: '正常', waiting: '等待中', stale: '過期', blocked: '受阻', not_configured: '未設定', error: '錯誤' },
   /**
@@ -1075,7 +1114,7 @@ const NBA = {
     const list = teams || [];
     const keyOut = list.reduce((s, t) => s + (Number(t.key_players_out) || 0), 0);
     const reports = list.reduce((s, t) => s + ((t.players || []).length), 0);
-    if (!list.length) return { kind: 'empty', text: `${dayWord}還沒有傷病申報`, lede: 'NBA 官方在賽前一天當地 17:00 前申報，之後賽前會多次更新；排程每 30 分鐘抓一次。' };
+    if (!list.length) return { kind: 'empty', text: `${dayWord}還沒有傷病申報`, lede: 'NBA 官方在賽前一天當地 17:00 前申報，之後賽前會多次更新；這裡每 30 分鐘更新一次。' };
     const lede = `${list.length} 隊、${reports} 筆申報。主力缺陣是指先發球員確定缺陣或很可能缺陣。`;
     if (keyOut) return { kind: 'key_out', text: `${dayWord}有 ${keyOut} 名主力缺陣`, lede };
     return { kind: 'none', text: `${dayWord}沒有主力缺陣`, lede };
@@ -1154,7 +1193,35 @@ const NBA = {
     return 'better';
   },
 
+  /* ---------------------------- 讀屏訊息 ---------------------------- */
+  /** 換日期、重新整理後念出結果；背景自動更新不要呼叫，避免一直打斷 */
+  announce(text) {
+    const el = document.getElementById('nba-live');
+    if (!el) return;
+    el.textContent = '';
+    setTimeout(() => { el.textContent = text; }, 100);
+  },
+
   /* ---------------------------- 捲動區 ---------------------------- */
+  /**
+   * 手機上單排、可左右滑的按鈕列：還有內容在畫面外的那一側淡出，選取的按鈕捲進畫面。
+   * 全部放得下時不加任何效果。
+   */
+  scrollHint(el) {
+    if (!el) return;
+    const sync = () => {
+      el.classList.toggle('has-left', el.scrollLeft > 2);
+      el.classList.toggle('has-right', el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    };
+    const on = el.querySelector('[aria-pressed="true"]');
+    if (on && el.scrollWidth > el.clientWidth) {
+      const [a, b] = [on.getBoundingClientRect(), el.getBoundingClientRect()];
+      if (a.right > b.right - 28) el.scrollLeft += a.right - b.right + 28;
+      else if (a.left < b.left + 28) el.scrollLeft -= b.left + 28 - a.left;
+    }
+    el.addEventListener('scroll', sync, { passive: true });
+    sync();
+  },
   /**
    * 表格外框 .p-scroll[data-scroll-label]：只有內容真的超出寬度、需要左右捲動時，
    * 才加 role="region"、tabindex="0" 和「…，可左右捲動」，讓鍵盤能捲動；

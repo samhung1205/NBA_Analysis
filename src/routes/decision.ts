@@ -92,7 +92,7 @@ r.get('/decision-board', async (c) => {
     return c.json({
       betting_day: date, decision_version: DECISION_VERSION, status: 'unavailable',
       reason: 'migration_0008_not_applied', risk_state: { status: 'not_materialized', capacity_valid: false, reasons: [] },
-      games: games.map((g) => displayGame(g, null, [], predMap.get(g.id), absences.get(Number(g.id)) ?? 0, false)),
+      games: games.map((g) => displayGame(g, null, [], predMap.get(g.id), absences.get(Number(g.id)) ?? [], false)),
       system_health: readiness(sources, now, { bankroll: 'not_configured', actualExposure: 'not_configured' }),
     })
   }
@@ -127,7 +127,7 @@ r.get('/decision-board', async (c) => {
     actual_exposure: snap?.actual_exposure ?? null,
     evidence: snap?.evidence ?? null,
     warnings: snap?.warnings ?? [],
-    games: games.map((g) => displayGame(g, snap, opps, predMap.get(g.id), absences.get(Number(g.id)) ?? 0, true)),
+    games: games.map((g) => displayGame(g, snap, opps, predMap.get(g.id), absences.get(Number(g.id)) ?? [], true)),
     system_health: health,
     labels: { groups: GROUP_TEXT, taiwan_odds: TAIWAN_ODDS_TEXT },
     disclaimer: '可操作機會、正 EV、理論注碼與風險調整額度都不是獲利保證；'
@@ -135,7 +135,7 @@ r.get('/decision-board', async (c) => {
   })
 })
 
-function displayGame(g: any, snap: any, opps: any[], pred: any, keyAbsences: number, d5: boolean) {
+function displayGame(g: any, snap: any, opps: any[], pred: any, keyAbsences: dq.KeyAbsence[], d5: boolean) {
   const sg = snap ? (snap.games || []).find((x: any) => Number(x.game_id) === Number(g.id)) : null
   const mine = opps.filter((o) => o.game_id === Number(g.id))
   return {
@@ -155,7 +155,8 @@ function displayGame(g: any, snap: any, opps: any[], pred: any, keyAbsences: num
       ? { model_version: pred.model_version, created_at: iso(pred.created_at), pred_margin: num(pred.pred_margin),
           pred_total: num(pred.pred_total), home_win_prob: num(pred.home_win_prob), note: 'display_only_latest_row' }
       : null,
-    key_absences: keyAbsences,
+    key_absences: keyAbsences.length,
+    key_absence_players: keyAbsences,
     actual_game_stake: num(sg?.actual_game_stake),
     actual_game_fraction: num(sg?.actual_game_fraction),
     remaining_game_fraction: num(sg?.remaining_game_fraction),
@@ -542,7 +543,7 @@ r.post('/bets/:id/correction', async (c) => {
   }
   if (body.confirm_override !== true) {
     return c.json({ error: 'confirmation_required',
-      message: '更正後的風險額度尚未重新驗證。確認後會記錄為 missing_context，不能沿用原注單的合規標記；Python 將重新計算實際 exposure。',
+      message: '更正後的額度還沒重新驗證。確認後會記錄為「額度無法驗證」，不沿用原注單的判定；約一分鐘內重新計算。',
       checks: check.checks, warnings: check.warnings, compliance_if_confirmed: check.compliance,
       requires_reason: true, limits: check.limits }, 409)
   }

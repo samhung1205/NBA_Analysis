@@ -68,7 +68,7 @@
     const kind = actual ? (g.status === 'live' ? '目前比分' : '實際比分') : pred ? '預測比分' : '';
     const sub = kind ? `<p class="gd-sub"><strong>${kind}</strong>${actual && pred
       ? `，賽前預測 <span class="p-num">${fixed1(pred.away)} : ${fixed1(pred.home)}</span>` : ''}</p>` : '';
-    let prob = '<p class="p-note">還沒有模型預測，所以沒有勝率。</p>';
+    let prob = `<p class="p-note">${NBA.noPrediction(g)}，所以沒有勝率。</p>`;
     if (fav) {
       const ap = 1 - fav.homeProb;
       const label = `勝率 ${sideName(g, 'away')} ${pct(ap)}，${sideName(g, 'home')} ${pct(fav.homeProb)}`;
@@ -84,7 +84,8 @@
         <p class="p-note gd-hit">${esc(NBA.hitRateText(fav.prob, NBA.readHitRates()))}<a href="/performance">模型說的勝率準不準</a></p>
       </div>`;
     }
-    return `<div class="gd-score">${sub}<div class="gd-teams">${team('away', '客')}${team('home', '主')}</div></div>${prob}`;
+    const split = NBA.splitNote(g);
+    return `<div class="gd-score">${sub}<div class="gd-teams">${team('away', '客')}${team('home', '主')}</div></div>${prob}${split ? `<p class="p-note gd-split-note">${esc(split)}</p>` : ''}`;
   }
 
   /* --------------------------- 跟台彩比 --------------------------- */
@@ -113,7 +114,7 @@
     let body;
     if (NBA.hasTwPricing(g)) body = NBA.crossTable(g, { includeH1Ml: true });
     else if (g.status !== 'scheduled') body = `<p class="p-body">比賽開始後，不再跟台彩賠率比較。${NBA.intlPricingArchived(g) ? '' : '完整定價留在頁尾的「完整資料」。'}</p>`;
-    else if (Object.values(g.odds?.twsport || {}).some(Boolean)) body = '<p class="p-body">台彩已開盤，但定價還沒算完（排程每 5 分鐘一次）。</p>';
+    else if (Object.values(g.odds?.twsport || {}).some(Boolean)) body = '<p class="p-body">台彩已開盤，但定價還沒算完（每 5 分鐘算一次）。</p>';
     else body = '<p class="p-body">台彩還沒開盤。開盤並完成定價後，這裡會列出 6 種玩法跟模型的比較。這場沒有台彩盤口，也不會用國際盤代替。</p>';
     const intlBtn = books.length
       ? `<button type="button" class="p-btn" id="gd-intl-toggle" aria-expanded="false" aria-controls="gd-intl">對照 ${books.length} 家國際盤</button>`
@@ -145,7 +146,7 @@
         <td class="t-num">${pct(o.model_prob)}</td>
       </tr>`)).join('');
     return `<p class="p-note gd-intl-note"><strong>僅供診斷。</strong>國際盤不是台彩，不能在台彩下注，也不能當成台彩的證據；只用來檢核台彩選項。共 ${books.length} 家：${esc(books.join('、'))}。</p>
-      <div class="p-scroll"><table class="p-table gd-table">
+      <div class="p-scroll" data-scroll-label="國際盤對照"><table class="p-table gd-table">
         <caption class="sr-only">國際盤去水機率與模型機率（僅供診斷）</caption>
         <thead><tr><th scope="col">莊家</th><th scope="col">玩法</th><th scope="col">選項</th><th scope="col" class="t-num">賠率</th><th scope="col" class="t-num">去水後機率</th><th scope="col" class="t-num">模型</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
@@ -155,7 +156,7 @@
   function whySection(g, p) {
     const fav = NBA.favorite(g);
     if (!fav) {
-      return `<div class="gd-why"><h2 class="p-h2">模型怎麼看</h2><p class="p-body">還沒有模型預測，所以沒有因素拆解。</p></div>`;
+      return `<div class="gd-why"><h2 class="p-h2">模型怎麼看</h2><p class="p-body">${NBA.noPrediction(g)}，所以沒有因素拆解。</p></div>`;
     }
     const favT = sideName(g, fav.side);
     const rows = NBA.topContributions(p?.features, 8);
@@ -164,12 +165,13 @@
       return `<div class="gd-why"><h2 class="p-h2">${esc(title)}</h2><p class="p-body">這場的預測沒有附上因素拆解。</p></div>`;
     }
     const max = Math.max(...rows.map((r) => Math.abs(r.value))) || 1;
+    const fact = (r) => { const t = NBA.factorFact(r, g); return t ? `<span class="gd-factor-fact">${esc(t)}</span>` : ''; };
     const items = rows.map((r) => {
       const side = r.value > 0 ? 'home' : r.value < 0 ? 'away' : null;
       const w = (Math.abs(r.value) / max) * 46;
       const forFav = side === fav.side;
       return `<li class="gd-factor">
-        <span class="gd-factor-label">${esc(r.label)}</span>
+        <span class="gd-factor-label">${esc(r.label)}${fact(r)}</span>
         <span class="gd-factor-track" aria-hidden="true"><span class="gd-factor-axis"></span>${side ? `<span class="gd-factor-bar gd-factor-${side}${forFav ? ' is-fav' : ''}" style="width:${w.toFixed(1)}%"></span>` : ''}</span>
         <span class="gd-factor-val p-num">${Math.abs(r.value).toFixed(2)}<span class="sr-only">，${side ? `有利${esc(sideName(g, side))}` : '不偏任何一邊'}</span></span>
       </li>`;
@@ -182,11 +184,11 @@
         <div class="gd-factor gd-factor-head" aria-hidden="true">
           <span class="gd-factor-label"></span>
           <span class="gd-factor-track gd-factor-sides"><span${fav.side === 'away' ? '' : ' class="gd-dim"'}>有利${esc(sideName(g, 'away'))}</span><span${fav.side === 'home' ? '' : ' class="gd-dim"'}>有利${esc(sideName(g, 'home'))}</span></span>
-          <span class="gd-factor-val"></span>
+          <span class="gd-factor-val is-head">影響</span>
         </div>
         <ul class="gd-factor-list" aria-label="影響最大的 ${rows.length} 項因素">${items}</ul>
       </div>
-      <p class="p-note">${esc(unit)}</p>
+      <p class="p-note">${esc(unit)}${rows.some((r) => /elo/i.test(r.label)) ? 'Elo 是依過去比賽勝負累積的球隊實力分數，越高越強。' : ''}</p>
     </div>`;
   }
 
@@ -201,7 +203,7 @@
     const hasLines = hv.h1.line != null || hv.full.line != null;
     return `<div class="gd-block">
       <h2 class="gd-h3">${esc(hv.heading)}</h2>
-      <div class="p-scroll"><table class="p-table gd-halves">
+      <div class="p-scroll" data-scroll-label="上下半場預測"><table class="p-table gd-halves">
         <caption class="sr-only">上下半場預測比分${hasLines ? '，對照台彩大小分盤線' : ''}</caption>
         <thead><tr><th scope="col">預測比分</th><th scope="col" class="t-num">上半場</th><th scope="col" class="t-num">下半場</th><th scope="col" class="t-num">全場</th></tr></thead>
         <tbody>
@@ -281,7 +283,7 @@
         <td class="t-num">${fixed1(h1)}</td><td class="t-num">${fixed1(h2)}</td><td class="t-num">${fixed1(h1 != null && h2 != null ? h1 + h2 : null)}</td></tr>`;
     };
     return `<h3 class="gd-h4">逐節比分</h3>
-      <div class="p-scroll"><table class="p-table gd-table gd-period">
+      <div class="p-scroll" data-scroll-label="逐節比分"><table class="p-table gd-table gd-period">
         <caption class="sr-only">逐節與半場比分${notPlayed ? '（未開賽，實際比分以「—」表示）' : ''}</caption>
         <thead><tr><th scope="col">隊伍</th><th scope="col" class="t-num">第 1 節</th><th scope="col" class="t-num">第 2 節</th><th scope="col" class="t-num">第 3 節</th><th scope="col" class="t-num">第 4 節</th><th scope="col" class="t-num">延長</th><th scope="col" class="t-num">上半場</th><th scope="col" class="t-num">下半場</th><th scope="col" class="t-num">全場</th></tr></thead>
         <tbody>${actual('away')}${actual('home')}${pred('away')}${pred('home')}</tbody>
@@ -300,8 +302,8 @@
     const markets = pr?.markets || [];
     const archived = NBA.intlPricingArchived(g) ? '國際盤的逐項定價已封存，這裡不再顯示；賠率變動仍可在下方查看。' : '';
     if (!markets.length) {
-      const msg = archived || (pr?.status === 'unavailable' ? '定價資料表尚未建立（migration 0005）。'
-        : pr?.status === 'not_priced' ? '已有盤口，等待定價排程計算（每 5 分鐘）。' : '沒有盤口資料。');
+      const msg = archived || (pr?.status === 'unavailable' ? '定價資料表還沒建立。'
+        : pr?.status === 'not_priced' ? '已有盤口，定價還沒算完（每 5 分鐘算一次）。' : '沒有盤口資料。');
       return `<h3 class="gd-h4">全部定價</h3><p class="p-body">${msg}</p>`;
     }
     const ctx = { home: sideName(g, 'home'), away: sideName(g, 'away') };
@@ -325,7 +327,7 @@
     return `<h3 class="gd-h4">全部定價</h3>
       <p class="p-note">原始隱含是 1 除以賠率（含抽水）；去水後是同一盤口全部選項一起比例去水（${esc(pr.no_vig_method || '—')}）；退款是整數盤退款機率；差距是模型減去水後機率，只供參考，過線只看期望值。每家分開計算，不平均、不挑最佳盤。這張表不是下注建議。</p>
       ${archived ? `<p class="p-note">${archived}</p>` : ''}
-      <div class="p-scroll"><table class="p-table gd-table">
+      <div class="p-scroll" data-scroll-label="全部定價"><table class="p-table gd-table">
         <caption class="sr-only">全部盤口定價</caption>
         <thead><tr><th scope="col">來源</th><th scope="col">玩法</th><th scope="col">選項</th><th scope="col" class="t-num">賠率</th><th scope="col" class="t-num">原始隱含</th><th scope="col" class="t-num">去水後</th><th scope="col" class="t-num">模型</th><th scope="col" class="t-num">退款</th><th scope="col" class="t-num">差距</th><th scope="col" class="t-num">期望值</th><th scope="col" class="t-num">抽水</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
@@ -344,7 +346,7 @@
     const data = markets.flatMap((m) => (m.outcomes || []).filter((o) => o.sizing).map((o) => ({ m, o, s: o.sizing })));
     if (!sz || !data.length) {
       if (NBA.intlPricingArchived(g)) return '';
-      return `<h3 class="gd-h4">理論注碼</h3><p class="p-body">${sz?.status === 'unavailable' ? '注碼資料表尚未建立（migration 0006）。' : '還沒有注碼結果（定價後由排程計算）。'}</p>`;
+      return `<h3 class="gd-h4">理論注碼</h3><p class="p-body">${sz?.status === 'unavailable' ? '注碼資料表還沒建立。' : '還沒有注碼結果，定價後才會計算。'}</p>`;
     }
     const ctx = { home: sideName(g, 'home'), away: sideName(g, 'away') };
     const p2 = (v) => pct(v, 2);
@@ -373,7 +375,7 @@
     return `<h3 class="gd-h4">理論注碼</h3>
       <p class="p-note">${esc(pol.risk_policy_version || sz.risk_policy_version || '')}：只用勝、退款、輸的機率與實際賠率算完整 Kelly，乘 ${esc(NBA.fixed(pol.kelly_multiplier, 2))}，再套單筆上限 ${p2(pol.max_bet_fraction)}、同場上限 ${p2(pol.max_game_fraction)}、單日上限 ${p2(pol.max_day_fraction)}，超過時等比例縮小。這些比例<strong>還沒扣掉你已經下的注</strong>，實際能下多少只看<a href="/decision?date=${encodeURIComponent(sz.betting_day || '')}">決策中心</a>。</p>
       <p class="p-note">投注日 <span class="p-num">${esc(sz.betting_day || '—')}</span>　同場曝險 <span class="p-num">${p2(ge.before)} → ${p2(ge.after)}</span>（縮放 × ${esc(NBA.fixed(ge.scale_factor, 3))}）　單日曝險 <span class="p-num">${p2(de.before)} → ${p2(de.after)}</span>（縮放 × ${esc(NBA.fixed(de.scale_factor, 3))}）　計算時點 ${esc(NBA.tpe(sz.analysis_as_of))}</p>
-      <div class="p-scroll"><table class="p-table gd-table">
+      <div class="p-scroll" data-scroll-label="理論注碼"><table class="p-table gd-table">
         <caption class="sr-only">理論注碼（資金比例，未扣已下注）</caption>
         <thead><tr><th scope="col">來源</th><th scope="col">玩法</th><th scope="col">選項</th><th scope="col" class="t-num">賠率</th><th scope="col" class="t-num">勝／退款／輸</th><th scope="col" class="t-num">期望值</th><th scope="col" class="t-num">完整 Kelly</th><th scope="col" class="t-num">分數 Kelly</th><th scope="col" class="t-num">單筆上限後</th><th scope="col" class="t-num">理論最終</th><th scope="col">資格</th><th scope="col">原因與警示</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
@@ -403,7 +405,7 @@
       <td class="t-wrap">${esc(i.reason || '—')}</td>
       <td>${esc(NBA.tpe(i.report_time_utc))}</td></tr>`).join('');
     return `<h3 class="gd-h4">本場傷病申報</h3>
-      <div class="p-scroll"><table class="p-table gd-table"><caption class="sr-only">本場傷病申報</caption>
+      <div class="p-scroll" data-scroll-label="本場傷病申報"><table class="p-table gd-table"><caption class="sr-only">本場傷病申報</caption>
         <thead><tr><th scope="col">球隊</th><th scope="col">球員</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col">申報時間</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
   }
@@ -416,7 +418,7 @@
     const head = d.team_game_stats.map((s) => `<th scope="col" class="t-num">${esc(NBA.teamShort(s))}</th>`).join('');
     const rows = keys.map(([k, l]) => `<tr><th scope="row">${l}</th>${d.team_game_stats.map((s) => `<td class="t-num">${fmt(k, s[k])}</td>`).join('')}</tr>`).join('');
     return `<h3 class="gd-h4">本場球隊數據</h3>
-      <div class="p-scroll"><table class="p-table gd-table gd-narrow"><caption class="sr-only">本場球隊數據</caption>
+      <div class="p-scroll" data-scroll-label="本場球隊數據"><table class="p-table gd-table gd-narrow"><caption class="sr-only">本場球隊數據</caption>
         <thead><tr><th scope="col">項目</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
@@ -447,7 +449,7 @@
       .map(([k, v]) => `<tr><th scope="row"><code>${esc(k)}</code></th><td class="t-wrap gd-cell-wrap"><code>${esc(typeof v === 'object' ? JSON.stringify(v) : String(v))}</code></td></tr>`).join('');
     return `<h3 class="gd-h4">原始特徵值</h3>
       <p class="p-note">模型 ${esc(p.model_version || '—')}，產出時間 ${esc(NBA.tpe(p.created_at))}。</p>
-      <div class="p-scroll"><table class="p-table gd-table gd-kv"><caption class="sr-only">原始特徵值（features_json）</caption><tbody>${rows}</tbody></table></div>`;
+      <div class="p-scroll" data-scroll-label="原始特徵值"><table class="p-table gd-table gd-kv"><caption class="sr-only">原始特徵值（features_json）</caption><tbody>${rows}</tbody></table></div>`;
   }
 
   function moreSection(d) {

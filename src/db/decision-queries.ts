@@ -74,18 +74,25 @@ export async function getOpportunityForUser(db: Db, id: number, userId: number) 
 }
 
 /** 每場「主力（先發）確定 / 很可能缺陣」人數（每位球員最新一筆；只顯示用） */
+export type KeyAbsence = { name: string | null; team_abbr: string | null; status: string }
+
 export async function getKeyAbsences(db: Db, gameIds: number[]) {
-  const out = new Map<number, number>()
+  const out = new Map<number, KeyAbsence[]>()
   if (!gameIds.length) return out
   const ph = gameIds.map(() => '?').join(',')
   const rows = await db.all<any>(
-    `SELECT i.game_id, COUNT(*) AS n FROM injuries i JOIN players p ON p.id = i.player_id
+    `SELECT i.game_id, p.name, t.abbr AS team_abbr, i.status FROM injuries i
+       JOIN players p ON p.id = i.player_id
+       LEFT JOIN teams t ON t.id = i.team_id
       WHERE i.game_id IN (${ph}) AND p.is_starter = 1 AND i.status IN ('Out', 'Doubtful')
         AND i.report_time_utc = (SELECT MAX(i2.report_time_utc) FROM injuries i2 WHERE i2.player_id = i.player_id)
-      GROUP BY i.game_id`,
+      ORDER BY i.game_id, t.abbr, p.name`,
     gameIds
   )
-  for (const r of rows) out.set(Number(r.game_id), Number(r.n))
+  for (const r of rows) {
+    const id = Number(r.game_id)
+    out.set(id, [...(out.get(id) ?? []), { name: r.name ?? null, team_abbr: r.team_abbr ?? null, status: r.status }])
+  }
   return out
 }
 

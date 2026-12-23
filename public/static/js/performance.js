@@ -31,7 +31,7 @@
     const h = NBA.performanceHeadline(wl);
     if (h.kind === 'waiting') {
       return `<h1 class="p-h1 pf-h1">${esc(h.text)}</h1>
-        <p class="p-lede">${r ? '近 14 天還沒有可以評分的已完賽比賽。' : 'Python 還沒產生本季的前瞻評估報告。'}歷史回測不代表本季表現，下面的回測只供參考。</p>
+        <p class="p-lede">${r ? '近 14 天還沒有可以評分的已完賽比賽。' : '本季的評估報告還沒產生。'}歷史回測不代表本季表現，下面的回測只供參考。</p>
         ${row?.stale ? staleNote(row) : ''}`;
     }
     const [lo, hi] = Array.isArray(wl.accuracy_wilson_95) ? wl.accuracy_wilson_95 : [null, null];
@@ -347,12 +347,13 @@
       <button type="button" class="p-btn" data-retry>重試</button></div>` : '';
     const brierSec = rows.length ? `<section class="p-section pf-sec" aria-labelledby="pf-brier-h">
       <div class="pf-sec-head"><h2 class="p-h2 pf-h2" id="pf-brier-h">機率準不準，差距一眼看</h2><p class="p-note"><span class="pf-wide">Brier 分數，越右邊越準</span><span class="pf-narrow">Brier 分數，越下面越準</span></p></div>
+      <p class="p-note pf-brier-note">Brier 分數量的是機率離賽果多遠，越低越準：每場都說 50% 會得到 0.25，全部猜中又很有把握才會接近 0。Elo 是只看過去勝負的球隊實力分數，當作對照。</p>
       ${brierScale(points)}
       ${compareTable(rows)}
       ${tableNotes(current, pRows, ms)}
       ${err}
     </section>` : `<section class="p-section pf-sec"><h2 class="p-h2 pf-h2">機率準不準</h2>
-      ${err || '<p class="p-body">還沒有本季評估，也沒有歷史回測資料。回測寫入 model_metrics 後會出現在這裡。</p>'}</section>`;
+      ${err || '<p class="p-body">還沒有本季評估，也沒有歷史回測資料。完成回測後會出現在這裡。</p>'}</section>`;
     metricsRoot.innerHTML = (pros.error ? '' : confidenceSection(pros.row)) + brierSec + maeSection(final) + (pros.error ? '' : reviewSection(pros.review) + impactSection(pros.impact) + totalSection(pros.impact) + shadowSection(pros.shadow)) + detailsSection(ms);
     metricsRoot.removeAttribute('aria-busy');
     layoutScales();

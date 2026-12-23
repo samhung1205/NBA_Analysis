@@ -16,6 +16,13 @@
   const dayWord = (date) => date === NBA.tpeDateStr(0) ? '今天' : date === NBA.tpeDateStr(1) ? '明天'
     : `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))} `;
 
+  const GAME_STATE = { live: '進行中', final: '已結束', postponed: '延賽' };
+  function gameLine(g) {
+    if (!g) return '';
+    const when = g.status === 'scheduled' ? `${NBA.tpe(g.date_utc, false)} 開賽` : GAME_STATE[g.status] || '';
+    return `<p class="ij-game">${g.is_home ? '主場' : '客場'}對${esc(NBA.teamShort(g.opponent_abbr))}${when ? `，${esc(when)}` : ''}<a href="/games/${encodeURIComponent(g.id)}" aria-label="看對${esc(NBA.teamShort(g.opponent_abbr))}這場的預測">看這場預測</a></p>`;
+  }
+
   function teamSection(t) {
     const name = NBA.teamName(t.team);
     const players = [...(t.players || [])].sort((a, b) => (RANK[a.status] ?? 9) - (RANK[b.status] ?? 9)
@@ -31,6 +38,7 @@
     return `<section class="p-section ij-team" aria-labelledby="${id}">
       <div class="ij-team-head">
         <h2 class="p-h2 ij-h2" id="${id}">${esc(name)}</h2>
+        ${gameLine(t.game)}
         <p class="ij-count">${t.key_players_out ? `<strong>主力缺陣 ${t.key_players_out} 人</strong>，` : ''}${players.length} 筆申報</p>
       </div>
       <div class="p-scroll" data-scroll-label="${esc(name)}傷病名單">
@@ -60,6 +68,7 @@
       const h = NBA.injuriesHeadline(teams, dayWord(date));
       headline.textContent = h.text;
       summary.textContent = h.lede;
+      NBA.announce(`${h.text}。`);
       root.innerHTML = teams.length ? teams.map(teamSection).join('')
         : `<div class="p-section"><p class="p-body">${esc(date)}（台灣時間）沒有任何球隊的傷病申報。賽程較少或官方還沒發布時會這樣，可以晚點再看。</p></div>`;
     } catch (e) {

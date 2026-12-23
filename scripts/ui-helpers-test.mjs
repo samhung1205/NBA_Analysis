@@ -236,10 +236,35 @@ test('因素依絕對值取前 8 項；負值有利客隊、正值有利主隊�
     .map((value, i) => ({ label: `f${i}`, value }))
   const rows = NBA.topContributions({ contributions }, 8)
   deq(rows.map((r) => r.label), ['f10', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7'])
-  assert.equal(NBA.contributionText(rows, game({ hwp: 0.34 })), '影響最大的 8 項因素有 7 項偏向馬刺，以f10和f1最明顯。只有f3對騎士有利。')
-  assert.equal(NBA.contributionText(rows.filter((r) => r.value < 0), game({ hwp: 0.34 })), '影響最大的 7 項因素都偏向馬刺，以f10和f1最明顯。')
+  assert.equal(NBA.contributionText(rows, game({ hwp: 0.34 })), '影響最大的 8 項因素有 7 項偏向馬刺，以 f10 和 f1 最明顯。只有 f3 對騎士有利。')
+  assert.equal(NBA.contributionText(rows.filter((r) => r.value < 0), game({ hwp: 0.34 })), '影響最大的 7 項因素都偏向馬刺，以 f10 和 f1 最明顯。')
   assert.equal(NBA.contributionText(rows.filter((r) => r.value > 0), game({ hwp: 0.34 })), '影響最大的 1 項因素沒有一項偏向馬刺。')
   deq(NBA.topContributions({ contributions: [{ label: 'x', value: 'NaN' }] }), [])
+})
+test('因素事實只讀預測存下的值；沒有存或傷病未知就不寫', () => {
+  const g = game({ hwp: 0.34 })
+  g.prediction.features = { rest_days_away: 0.04, rest_days_home: 1.98, elo_away: 1610.4, elo_home: 1498.6, form_away_last10: 0.7, form_home_last10: null,
+    injuries: { away: { known: true, n_out: 2 }, home: { known: false, n_out: 0 } } }
+  const fact = (feature, label = '') => NBA.factorFact({ feature, label }, g)
+  assert.equal(fact('rest_diff'), '馬刺背靠背，騎士休 2 天')
+  assert.equal(fact('elo_diff'), '馬刺 1610，騎士 1499')
+  assert.equal(fact(null, 'Elo 差距'), '馬刺 1610，騎士 1499')
+  assert.equal(fact(null, '休息天數差'), '') // 舊版預測的休息天數算法不同
+  assert.equal(fact('form10_diff'), '')
+  assert.equal(fact('inj_n_out_diff'), '')
+  assert.equal(fact('margin10_diff'), '')
+  g.prediction.features.injuries.home.known = true
+  assert.equal(fact('inj_n_out_diff'), '馬刺確定缺陣 2 人，騎士確定缺陣 0 人')
+})
+test('比分和勝率看好不同隊才說明；已開賽沒有預測不寫「還沒有」', () => {
+  const g = game({ hwp: 0.52 })
+  const set = (home, away) => { g.prediction.half1 = { home, away }; g.prediction.half2 = { home: 50, away: 50 } }
+  set(50, 53); assert.match(NBA.splitNote(g), /^預測比分是馬刺多一點，勝率卻略偏騎士/)
+  set(53, 50); assert.equal(NBA.splitNote(g), '')
+  set(50, 50); assert.equal(NBA.splitNote(g), '')
+  assert.equal(NBA.splitNote(game({ pred: false })), '')
+  assert.equal(NBA.noPrediction({ status: 'scheduled' }), '還沒有模型預測')
+  assert.equal(NBA.noPrediction({ status: 'final' }), '沒有賽前預測')
 })
 test('近況分差由舊到新，未完賽不算；大標點出只贏 3 場以內的一隊', () => {
   const g = (d, hid, aid, hs, as) => ({ date_utc: d, status: 'final', home: { id: hid, abbr: 'X' }, away: { id: aid, abbr: 'Y' }, score: { home: hs, away: as } })
@@ -331,6 +356,7 @@ test('選項攤平後依期望值排序、沒有期望值排最後；篩選只�
   const rows = NBA.decisionOpps(b)
   deq(rows.map(({ o, g }) => [g.game_id, o.market]), [[2, 'spread'], [1, 'h1_total'], [2, 'total'], [1, 'ml']])
   deq(NBA.decisionFilter(rows, 'cross').map(({ o }) => o.market), ['spread', 'h1_total'])
+  deq(NBA.decisionFilter(rows, 'open').map(({ o }) => o.market), Array.from(rows).filter(({ o }) => NBA.isActionable(o)).map(({ o }) => o.market))
   deq(NBA.decisionFilter(rows, 'h1').map(({ o }) => o.market), ['h1_total'])
   deq(NBA.decisionFilter(rows, 'full').map(({ o }) => o.market), ['spread', 'total', 'ml'])
   deq(NBA.decisionFilter(rows, 'game:1').map(({ o }) => o.market), ['h1_total', 'ml'])

@@ -18,8 +18,12 @@ import auth from './routes/auth'
 import pages from './pages/index'
 import twsportSync from './routes/twsport-sync'
 import { THEME_HEAD, THEME_SWITCH } from './lib/theme'
+import { NAV_ITEMS } from './renderer'
 
-/** 404／500 用的極簡頁：不經過共用外框（避免外框本身出錯），只載入 style.css 和顯示模式切換，樣式同數據報風格 */
+const navLinks = (key: 'label' | 'short', cls = '') =>
+  NAV_ITEMS.map((i) => `<a href="${i.href}"${cls}>${key === 'short' ? `<span>${i.short}</span>` : i.label}</a>`).join('')
+
+/** 404／500 用的極簡頁：不經過共用外框（避免外框本身出錯），只載入 style.css 和顯示模式切換，樣式同數據報風格；導覽是寫死的連結，不讀登入狀態 */
 const escapeHtml = (v: string) =>
   v.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string)
 const plainPage = (title: string, body: string) => `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">
@@ -27,9 +31,10 @@ const plainPage = (title: string, body: string) => `<!DOCTYPE html><html lang="z
   <title>${title} — NBA 預測平台</title>
   ${THEME_HEAD}
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg"><link href="/static/style.css" rel="stylesheet"></head>
-  <body class="theme-paper"><main class="paper-wrap site-main plain-page">${body}
+  <body class="theme-paper"><header class="site-header"><div class="paper-wrap site-header-inner"><a href="/" class="site-brand">NBA 預測平台</a>
+  <nav class="site-nav" aria-label="主要導覽">${navLinks('label')}</nav></div></header><main class="paper-wrap site-main plain-page">${body}
   <p class="site-footer-note"><strong>模型輸出僅為機率參考，不保證獲利。</strong></p>
-  ${THEME_SWITCH}</main><script src="/static/js/theme.js"></script></body></html>`
+  ${THEME_SWITCH}</main><nav class="bnav" aria-label="主要導覽">${navLinks('short', ' class="bnav-item"')}</nav><script src="/static/js/theme.js"></script></body></html>`
 
 const app = new Hono<{ Bindings: AppBindings }>()
 
