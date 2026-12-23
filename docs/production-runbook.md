@@ -77,6 +77,8 @@ Redeploy behaviour: Railway stops the old container, starts the new one, mounted
 
 Do **not** deploy before the account cleanup in §6 is done. `npm run deploy:prod` = `vite build` + `wrangler pages deploy dist --project-name webapp`: it uploads `dist/` and applies `wrangler.jsonc` as the production config (D1 is explicitly cleared for `production`/`preview`, so production cannot fall back to the sandbox DB). It does not touch secrets.
 
+Automatic production deployments are **disabled** in Cloudflare (Settings → Build → Branch control, since 2026-12-23): the git build reads `wrangler.jsonc` with an older wrangler that rejects `placement.region` (`"placement.mode" is a required field`). Pushing `main` does not update the site; always deploy manually. Do not remove `placement.region` to make the git build pass.
+
 1. Pages project `webapp` (create in dashboard or on first deploy).
 2. Secrets (Settings → Variables and Secrets, **Production**): `DATABASE_URL` (Session pooler, 5432), `SESSION_SECRET` (`openssl rand -base64 32`, ≥ 32 chars). The API now **fails closed** when `DATABASE_URL` is set but `SESSION_SECRET` is missing / weak / the dev default.
 3. `ALLOW_REGISTRATION`: registration is closed on Postgres once any user exists. To create your real account, set `ALLOW_REGISTRATION=true`, register, then **delete the variable** and redeploy.

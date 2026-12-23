@@ -314,7 +314,7 @@ macOS 跑研究用評估（XGBoost）需 OpenMP：`brew install libomp`，見 [d
 
 | 元件 | 平台 | 部署方式 |
 |---|---|---|
-| 網站 | Cloudflare Pages（專案 `webapp`） | `npm run deploy:prod`；secrets：`DATABASE_URL`、`SESSION_SECRET` |
+| 網站 | Cloudflare Pages（專案 `webapp`） | 手動執行 `npm run deploy:prod`（推送 `main` 不會更新網站）；secrets：`DATABASE_URL`、`SESSION_SECRET` |
 | 排程器 | Railway（服務 `nba-scheduler`，Root `/pipeline`） | GitHub `main` 自動部署；volume 掛 `/data/model-artifacts`；**只能 1 個 replica** |
 | 資料庫 | Supabase Postgres | 使用 **Session pooler（port 5432）**；migration：`npm run db:migrate:pg` |
 
