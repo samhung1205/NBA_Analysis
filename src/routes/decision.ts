@@ -86,7 +86,7 @@ r.get('/decision-board', async (c) => {
   const now = Date.now()
   const [games, sources] = await Promise.all([q.getGamesByTpeDate(db, date), q.getDataSources(db)])
   const gameIds = games.map((g) => Number(g.id))
-  const [predMap, absences] = await Promise.all([q.getLatestPredictions(db, gameIds, { withFeatures: false }), dq.getKeyAbsences(db, gameIds)])
+  const [predMap, absences] = await Promise.all([q.getLatestPredictions(db, gameIds, { withFeatures: false }), dq.getKeyAbsences(db, games)])
 
   if (!(await dq.hasD5Schema(db))) {
     return c.json({
@@ -155,7 +155,7 @@ function displayGame(g: any, snap: any, opps: any[], pred: any, keyAbsences: dq.
       ? { model_version: pred.model_version, created_at: iso(pred.created_at), pred_margin: num(pred.pred_margin),
           pred_total: num(pred.pred_total), home_win_prob: num(pred.home_win_prob), note: 'display_only_latest_row' }
       : null,
-    key_absences: keyAbsences.length,
+    key_absences: keyAbsences.filter((p) => !p.report_pending).length,
     key_absence_players: keyAbsences,
     actual_game_stake: num(sg?.actual_game_stake),
     actual_game_fraction: num(sg?.actual_game_fraction),

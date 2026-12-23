@@ -42,6 +42,12 @@ export function tomorrowTpe(): string {
   return addDays(todayTpe(), 1)
 }
 
+/** NBA 賽事日（美東日期）YYYY-MM-DD；官方傷病報告以這個日期分組 */
+export function etDateString(value: Date | string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date(value))
+}
+
 /** 格式化為台灣時間顯示字串：07/26 (日) 08:30 */
 export function formatTpe(utcIso: string): string {
   const d = new Date(utcIso)

@@ -6,7 +6,7 @@
  */
 
 import type { Db } from './index'
-import { tpeDayRangeUtc } from '../lib/time'
+import { etDateString, tpeDayRangeUtc } from '../lib/time'
 
 export type GameRow = {
   id: number
@@ -210,36 +210,66 @@ export async function getOddsHistory(db: Db, gameId: number) {
 }
 
 /**
- * 指定台灣日期的傷病報告（每位球員取最新一筆）
+ * 比賽的傷病名單（傷病頁、單場頁、決策中心共用）：兩隊每位球員取開賽前最新一筆。
  *
- * 收錄範圍刻意涵蓋兩種情況，避免漏掉申報：
- *   (a) 在該台灣日期當天申報的報告
- *   (b) 掛在該台灣日期比賽上的報告
- * 原因：NBA 官方於「賽前一日當地 17:00 前」申報，換算成台灣時間常落在
- * 比賽日的前一天，若只用 (a) 嚴格過濾，隔日賽事的傷病會查不到。
+ * injuries 只在狀態變化時才新增一列，長期缺陣的球員會一直掛在較早的比賽上，
+ * 所以依球隊對到比賽，不能只看 injuries.game_id 或申報時間落在哪一天。
+ * - 「可出賽」只在掛在這場時才列（否則是以前的傷病已經解除）。
+ * - 已離隊的球員不列，除非那筆就是這場的申報。
  */
+const injuriesOfGames = (where: string) => `
+  SELECT i.id, i.report_time_utc, i.status, i.reason, i.source,
+         g.id AS game_id, i.player_id,
+         p.name AS player_name, p.position, p.is_starter,
+         t.id AS team_id, t.abbr AS team_abbr, t.name AS team_name, t.name_zh AS team_name_zh
+    FROM games g
+    JOIN injuries i ON i.team_id IN (g.home_team_id, g.away_team_id)
+    JOIN players  p ON p.id = i.player_id
+    JOIN teams    t ON t.id = i.team_id
+   WHERE ${where}
+     AND i.report_time_utc = (
+       SELECT MAX(i2.report_time_utc) FROM injuries i2
+        WHERE i2.player_id = i.player_id AND i2.report_time_utc <= g.date_utc
+     )
+     AND (i.game_id = g.id OR (i.status <> 'Available' AND p.team_id = i.team_id))
+   ORDER BY t.abbr ASC, i.status ASC, p.name ASC`
+
+/** 指定台灣日期所有比賽的傷病名單 */
 export async function getInjuriesByTpeDate(db: Db, tpeDate: string) {
   const { startUtc, endUtc } = tpeDayRangeUtc(tpeDate)
-  return db.all<any>(
-    `SELECT i.id, i.report_time_utc, i.status, i.reason, i.source,
-            i.game_id, i.player_id,
-            p.name AS player_name, p.position, p.is_starter,
-            t.id AS team_id, t.abbr AS team_abbr, t.name AS team_name, t.name_zh AS team_name_zh
-       FROM injuries i
-       LEFT JOIN players p ON p.id = i.player_id
-       LEFT JOIN teams   t ON t.id = i.team_id
-      WHERE (
-              (i.report_time_utc >= ? AND i.report_time_utc < ?)
-              OR i.game_id IN (
-                SELECT g.id FROM games g WHERE g.date_utc >= ? AND g.date_utc < ?
-              )
-            )
-        AND i.report_time_utc = (
-          SELECT MAX(i2.report_time_utc) FROM injuries i2 WHERE i2.player_id = i.player_id
-        )
-      ORDER BY t.abbr ASC, i.status ASC`,
-    [startUtc, endUtc, startUtc, endUtc]
-  )
+  return db.all<any>(injuriesOfGames('g.date_utc >= ? AND g.date_utc < ?'), [startUtc, endUtc])
+}
+
+/** 指定比賽的傷病名單；keyOnly 只取主力（先發）確定／很可能缺陣 */
+export async function getInjuriesForGames(db: Db, gameIds: number[], { keyOnly = false } = {}) {
+  if (!gameIds.length) return []
+  const ph = gameIds.map(() => '?').join(',')
+  const key = keyOnly ? " AND p.is_starter = 1 AND i.status IN ('Out', 'Doubtful')" : ''
+  return db.all<any>(injuriesOfGames(`g.id IN (${ph})${key}`), gameIds)
+}
+
+export type InjuryCoverage = Record<string, Record<string, { nys?: boolean }>> | null
+
+/** 未開賽，而且最新報告沒有這隊這場的申報（例如連兩天出賽）：名單是上一次申報的狀態 */
+export function injuryReportPending(coverage: InjuryCoverage, game: { status: string; date_utc: Date | string } | null, abbr: string): boolean {
+  if (!coverage || game?.status !== 'scheduled') return false
+  const c = coverage[etDateString(game.date_utc)]?.[abbr]
+  return !c || !!c.nys
+}
+
+/**
+ * 最新一份官方傷病報告涵蓋的賽事日與球隊：{ 'YYYY-MM-DD'(ET): { ABBR: { nys } } }，nys = 還沒申報。
+ * 本機 D1 沒有 injury_reports 表，回傳 null（無法判斷有沒有申報）。
+ */
+export async function getLatestInjuryCoverage(db: Db): Promise<InjuryCoverage> {
+  try {
+    const row = await db.one<any>('SELECT coverage FROM injury_reports ORDER BY report_time_utc DESC LIMIT 1', [])
+    if (!row?.coverage) return null
+    return typeof row.coverage === 'string' ? JSON.parse(row.coverage) : row.coverage
+  } catch (e) {
+    if (/no such table/i.test(String((e as Error)?.message ?? e))) return null
+    throw e
+  }
 }
 
 /** 最近 N 場已完成比賽（球隊近況 / H2H 用） */

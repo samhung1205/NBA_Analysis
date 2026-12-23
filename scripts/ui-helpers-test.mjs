@@ -294,7 +294,12 @@ test('國際盤家數只算台彩以外已定價的莊家；傷病依嚴重程�
   deq(NBA.intlBooks(g), ['pinnacle', 'bet365'])
   const inj = [{ team_abbr: 'CLE', player_name: 'A', status: 'Probable' }, { team_abbr: 'CLE', player_name: 'B', status: 'Available' },
     { team_abbr: 'SAS', player_name: 'C', status: 'Out', is_starter: 1, reason: 'Knee', report_time_utc: '2026-12-15T18:00:00Z' }]
-  deq(NBA.injuryNotes(inj), ['馬刺主力 C 確定缺陣（Knee，02:00 申報）', '騎士 A 很可能出賽'])
+  deq(NBA.injuryNotes(inj), [`馬刺主力 C 確定缺陣（Knee，${NBA.tpe(inj[2].report_time_utc)} 更新）`, '騎士 A 很可能出賽'])
+  deq(NBA.injuryNotes([{ ...inj[2], report_pending: true }]), ['馬刺主力 C 確定缺陣（Knee，上一次申報的狀態，這場還沒申報）'])
+  // 超過 6 人：只列主力，其他合成一句
+  const many = [inj[2], ...Array.from({ length: 7 }, (_, k) => ({ team_abbr: 'CLE', player_name: `P${k}`, status: 'Out', is_starter: 0 }))]
+  assert.equal(NBA.injuryNotes(many).length, 2)
+  assert.equal(NBA.injuryNotes(many)[1], '另有 7 名非主力球員缺陣或存疑，見下方「本場傷病名單」')
 })
 
 console.log('\n▌決策中心（SPEC §7）')
@@ -444,7 +449,13 @@ test('傷病大標：沒有申報 → 有主力缺陣（含很可能缺陣）→
   const teams = [{ key_players_out: 2, players: [{}, {}, {}] }, { key_players_out: 1, players: [{}] }]
   const h = NBA.injuriesHeadline(teams, '明天')
   assert.equal(h.text, '明天有 3 名主力缺陣')
-  assert.match(h.lede, /^2 隊、4 筆申報/)
+  assert.match(h.lede, /^2 隊、4 名球員/)
+  // 還沒申報這場的球隊不算進主力缺陣，也不算進隊數
+  const p = NBA.injuriesHeadline([...teams, { report_pending: true, key_players_out: 0, players: [{}] }], '明天', 3)
+  assert.equal(p.text, '明天有 3 名主力缺陣')
+  assert.match(p.lede, /^2 隊、4 名球員.*另外 1 隊還沒申報這場/)
+  assert.equal(NBA.injuriesHeadline([{ report_pending: true, players: [{}] }], '明天', 1).text, '明天還沒有傷病申報')
+  assert.equal(NBA.injuriesHeadline([], '今天', 0).text, '今天沒有 NBA 比賽')
   assert.equal(NBA.injuriesHeadline([{ key_players_out: 0, players: [{}] }], '12/18').text, '12/18沒有主力缺陣')
   assert.equal(NBA.injuryWeight('Out'), 'is-out')
   assert.equal(NBA.injuryWeight('Probable'), 'is-light')

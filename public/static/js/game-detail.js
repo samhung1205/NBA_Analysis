@@ -404,9 +404,11 @@
       <td class="${i.status === 'Out' ? 'is-strong' : ''}">${esc(NBA.INJURY_STATUS_ZH[i.status] || i.status)}</td>
       <td class="t-wrap">${esc(i.reason || '—')}</td>
       <td>${esc(NBA.tpe(i.report_time_utc))}</td></tr>`).join('');
-    return `<h3 class="gd-h4">本場傷病申報</h3>
-      <div class="p-scroll" data-scroll-label="本場傷病申報"><table class="p-table gd-table"><caption class="sr-only">本場傷病申報</caption>
-        <thead><tr><th scope="col">球隊</th><th scope="col">球員</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col">申報時間</th></tr></thead>
+    const waiting = [...new Set(d.injuries.filter((i) => i.report_pending).map((i) => NBA.teamShort(i.team_abbr)))];
+    return `<h3 class="gd-h4">本場傷病名單</h3>
+      ${waiting.length ? `<p class="p-note">${esc(waiting.join('、'))}還沒申報這場，列的是上一次申報的狀態。</p>` : ''}
+      <div class="p-scroll" data-scroll-label="本場傷病名單"><table class="p-table gd-table"><caption class="sr-only">本場傷病名單</caption>
+        <thead><tr><th scope="col">球隊</th><th scope="col">球員</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col">狀態更新</th></tr></thead>
         <tbody>${rows}</tbody></table></div>`;
   }
 

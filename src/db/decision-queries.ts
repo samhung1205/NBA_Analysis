@@ -6,6 +6,7 @@
  */
 
 import type { Db } from './index'
+import { getInjuriesForGames, getLatestInjuryCoverage, injuryReportPending } from './queries'
 
 /** 0008 是否已套用（未套用 → API 退回 D.5 以前的行為，決策中心回 unavailable） */
 export async function hasD5Schema(db: Db): Promise<boolean> {
@@ -73,25 +74,22 @@ export async function getOpportunityForUser(db: Db, id: number, userId: number) 
   return db.one<any>('SELECT * FROM decision_opportunities WHERE id = ? AND user_id = ?', [id, userId])
 }
 
-/** 每場「主力（先發）確定 / 很可能缺陣」人數（每位球員最新一筆；只顯示用） */
-export type KeyAbsence = { name: string | null; team_abbr: string | null; status: string }
+/** 每場「主力（先發）確定 / 很可能缺陣」的球員（只顯示用）；report_pending = 這場還沒申報，是上一次的狀態 */
+export type KeyAbsence = { name: string | null; team_abbr: string | null; status: string; report_pending: boolean }
 
-export async function getKeyAbsences(db: Db, gameIds: number[]) {
+export async function getKeyAbsences(db: Db, games: { id: number | string; status: string; date_utc: string }[]) {
   const out = new Map<number, KeyAbsence[]>()
-  if (!gameIds.length) return out
-  const ph = gameIds.map(() => '?').join(',')
-  const rows = await db.all<any>(
-    `SELECT i.game_id, p.name, t.abbr AS team_abbr, i.status FROM injuries i
-       JOIN players p ON p.id = i.player_id
-       LEFT JOIN teams t ON t.id = i.team_id
-      WHERE i.game_id IN (${ph}) AND p.is_starter = 1 AND i.status IN ('Out', 'Doubtful')
-        AND i.report_time_utc = (SELECT MAX(i2.report_time_utc) FROM injuries i2 WHERE i2.player_id = i.player_id)
-      ORDER BY i.game_id, t.abbr, p.name`,
-    gameIds
-  )
+  if (!games.length) return out
+  const [rows, coverage] = await Promise.all([
+    getInjuriesForGames(db, games.map((g) => Number(g.id)), { keyOnly: true }), getLatestInjuryCoverage(db),
+  ])
+  const byId = new Map(games.map((g) => [Number(g.id), g]))
   for (const r of rows) {
     const id = Number(r.game_id)
-    out.set(id, [...(out.get(id) ?? []), { name: r.name ?? null, team_abbr: r.team_abbr ?? null, status: r.status }])
+    out.set(id, [...(out.get(id) ?? []), {
+      name: r.player_name ?? null, team_abbr: r.team_abbr ?? null, status: r.status,
+      report_pending: injuryReportPending(coverage, byId.get(id) ?? null, r.team_abbr),
+    }])
   }
   return out
 }

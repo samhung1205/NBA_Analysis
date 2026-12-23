@@ -351,7 +351,7 @@ api.get('/games/:id', async (c) => {
   const row = await q.getGameById(db, id)
   if (!row) return c.json({ error: 'game not found' }, 404)
 
-  const [pred, oddsList, oddsHistory, teamStats, playerStats, h2h, homeRecent, awayRecent, injuries] =
+  const [pred, oddsList, oddsHistory, teamStats, playerStats, h2h, homeRecent, awayRecent, injuries, coverage] =
     await Promise.all([
       q.getLatestPredictionForGame(db, id),
       q.getLatestOdds(db, [id]),
@@ -361,15 +361,8 @@ api.get('/games/:id', async (c) => {
       q.getHeadToHead(db, row.home_team_id, row.away_team_id, 10),
       q.getTeamRecentGames(db, row.home_team_id, 10),
       q.getTeamRecentGames(db, row.away_team_id, 10),
-      db.all(
-        `SELECT i.status, i.reason, i.report_time_utc, p.name AS player_name, p.is_starter,
-                t.abbr AS team_abbr
-           FROM injuries i
-           LEFT JOIN players p ON p.id = i.player_id
-           LEFT JOIN teams t ON t.id = i.team_id
-          WHERE i.game_id = ? ORDER BY t.abbr, i.status`,
-        [id]
-      ),
+      q.getInjuriesForGames(db, [id]),
+      q.getLatestInjuryCoverage(db),
     ])
 
   const pricing = await pricingByGame(db, oddsList)
@@ -392,7 +385,10 @@ api.get('/games/:id', async (c) => {
       home: homeRecent.map(shapeGame),
       away: awayRecent.map(shapeGame),
     },
-    injuries,
+    injuries: injuries.map((i) => ({
+      status: i.status, reason: i.reason, report_time_utc: i.report_time_utc, player_name: i.player_name,
+      is_starter: i.is_starter, team_abbr: i.team_abbr, report_pending: q.injuryReportPending(coverage, row, i.team_abbr),
+    })),
   })
 })
 
@@ -421,8 +417,10 @@ api.get('/sizing', async (c) => {
 api.get('/injuries/today', async (c) => {
   const db = await requestDb(c)
   const date = c.req.query('date') || todayTpe()
-  const [rows, games] = await Promise.all([q.getInjuriesByTpeDate(db, date), q.getGamesByTpeDate(db, date)])
-  // 每隊當天的比賽（對手、開賽時間、連結用）；當天沒有比賽時是 null
+  const [rows, games, coverage] = await Promise.all([
+    q.getInjuriesByTpeDate(db, date), q.getGamesByTpeDate(db, date), q.getLatestInjuryCoverage(db),
+  ])
+  // 每隊當天的比賽（對手、開賽時間、連結用）
   const gameOf = (abbr: string) => {
     const g = games.find((x: any) => x.home_abbr === abbr || x.away_abbr === abbr) as any
     if (!g) return null
@@ -435,16 +433,18 @@ api.get('/injuries/today', async (c) => {
   for (const r of rows) {
     const key = r.team_abbr ?? 'UNK'
     if (!byTeam.has(key)) {
+      const game = gameOf(key)
       byTeam.set(key, {
         team: { id: r.team_id, abbr: r.team_abbr, name: r.team_name, name_zh: r.team_name_zh },
-        game: gameOf(key),
+        game,
+        report_pending: q.injuryReportPending(coverage, game, key), // 不算進主力缺陣
         players: [] as any[],
         key_players_out: 0,
       })
     }
     const t = byTeam.get(key)!
     const isKeyOut = !!r.is_starter && ['Out', 'Doubtful'].includes(r.status)
-    if (isKeyOut) t.key_players_out += 1
+    if (isKeyOut && !t.report_pending) t.key_players_out += 1
     t.players.push({
       player_id: r.player_id,
       name: r.player_name,
@@ -460,8 +460,9 @@ api.get('/injuries/today', async (c) => {
 
   return c.json({
     tpe_date: date,
+    total_games: games.length,
     total_reports: rows.length,
-    teams: [...byTeam.values()].sort((a, b) => b.key_players_out - a.key_players_out),
+    teams: [...byTeam.values()].sort((a, b) => Number(a.report_pending) - Number(b.report_pending) || b.key_players_out - a.key_players_out),
   })
 })
 

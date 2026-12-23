@@ -873,19 +873,27 @@ const NBA = {
     return game?.status === 'final' && (game.odds?.international_books || []).length > 0 && !this.intlBooks(game).length;
   },
   INJURY_STATUS_ZH: { Out: '確定缺陣', Doubtful: '很可能缺陣', Questionable: '出賽存疑', Probable: '很可能出賽', Available: '可出賽' },
-  /** 本場傷病注意事項（不含可出賽），依嚴重程度排序 */
+  /**
+   * 本場傷病注意事項（不含可出賽），依嚴重程度排序。超過 6 人時只列主力，其他人數合成一句，
+   * 完整名單在單場頁下方的「本場傷病名單」。
+   */
   injuryNotes(injuries) {
     const rank = { Out: 0, Doubtful: 1, Questionable: 2, Probable: 3 };
-    return (injuries || [])
+    const all = (injuries || [])
       .filter((i) => i && i.status !== 'Available')
       .slice()
-      .sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9))
-      .map((i) => {
-        const who = `${this.teamShort(i.team_abbr)}${i.is_starter ? '主力' : ''} ${i.player_name || '未具名球員'}`;
-        const st = this.INJURY_STATUS_ZH[i.status] || i.status || '狀態不明';
-        const extra = [i.reason, i.report_time_utc ? `${this.tpe(i.report_time_utc, false)} 申報` : ''].filter(Boolean).join('，');
-        return `${who} ${st}${extra ? `（${extra}）` : ''}`;
-      });
+      .sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9));
+    const list = all.length > 6 ? all.filter((i) => i.is_starter) : all;
+    const notes = list.map((i) => {
+      const who = `${this.teamShort(i.team_abbr)}${i.is_starter ? '主力' : ''} ${i.player_name || '未具名球員'}`;
+      const st = this.INJURY_STATUS_ZH[i.status] || i.status || '狀態不明';
+      const when = i.report_pending ? '上一次申報的狀態，這場還沒申報' : i.report_time_utc ? `${this.tpe(i.report_time_utc)} 更新` : '';
+      const extra = [i.reason, when].filter(Boolean).join('，');
+      return `${who} ${st}${extra ? `（${extra}）` : ''}`;
+    });
+    const rest = all.length - list.length;
+    if (rest) notes.push(`另有 ${rest} 名非主力球員缺陣或存疑，見下方「本場傷病名單」`);
+    return notes;
   },
 
   /* ---------------- 決策中心（SPEC §7）：只讀 /api/decision-board 已物化的值 ---------------- */
@@ -1110,12 +1118,15 @@ const NBA = {
     return { Out: 'is-out', Doubtful: 'is-doubtful', Questionable: 'is-questionable' }[status] || 'is-light';
   },
   /** 傷病頁大標：teams 為 /api/injuries/today 的 teams，dayWord 如「今天」或「12/18」 */
-  injuriesHeadline(teams, dayWord) {
-    const list = teams || [];
+  injuriesHeadline(teams, dayWord, nGames = null) {
+    const all = teams || [];
+    if (nGames === 0) return { kind: 'no_games', text: `${dayWord}沒有 NBA 比賽`, lede: '' };
+    const list = all.filter((t) => !t.report_pending);
+    const waiting = all.length - list.length;
     const keyOut = list.reduce((s, t) => s + (Number(t.key_players_out) || 0), 0);
     const reports = list.reduce((s, t) => s + ((t.players || []).length), 0);
-    if (!list.length) return { kind: 'empty', text: `${dayWord}還沒有傷病申報`, lede: 'NBA 官方在賽前一天當地 17:00 前申報，之後賽前會多次更新；這裡每 30 分鐘更新一次。' };
-    const lede = `${list.length} 隊、${reports} 筆申報。主力缺陣是指先發球員確定缺陣或很可能缺陣。`;
+    if (!list.length) return { kind: 'empty', text: `${dayWord}還沒有傷病申報`, lede: `NBA 官方在賽前一天當地 17:00 前申報，之後賽前會多次更新；這裡每 30 分鐘更新一次。${waiting ? `下面 ${waiting} 隊是上一次申報的狀態。` : ''}` };
+    const lede = `${list.length} 隊、${reports} 名球員。主力缺陣是指先發球員確定缺陣或很可能缺陣。${waiting ? `另外 ${waiting} 隊還沒申報這場，不算在內。` : ''}`;
     if (keyOut) return { kind: 'key_out', text: `${dayWord}有 ${keyOut} 名主力缺陣`, lede };
     return { kind: 'none', text: `${dayWord}沒有主力缺陣`, lede };
   },

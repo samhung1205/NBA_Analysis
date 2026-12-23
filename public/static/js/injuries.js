@@ -32,19 +32,20 @@
         <td data-label="位置">${esc(p.position || '—')}</td>
         <td class="ij-status ${NBA.injuryWeight(p.status)}" data-label="狀態">${esc(NBA.INJURY_STATUS_ZH[p.status] || p.status || '狀態不明')}</td>
         <td class="t-wrap" data-label="原因">${esc(p.reason || '—')}</td>
-        <td class="ij-time" data-label="申報時間">${esc(NBA.tpe(p.report_time_utc))}</td>
+        <td class="ij-time" data-label="狀態更新">${esc(NBA.tpe(p.report_time_utc))}</td>
       </tr>`).join('');
     const id = `ij-${esc(t.team?.abbr || Math.random().toString(36).slice(2, 7))}`;
     return `<section class="p-section ij-team" aria-labelledby="${id}">
       <div class="ij-team-head">
         <h2 class="p-h2 ij-h2" id="${id}">${esc(name)}</h2>
         ${gameLine(t.game)}
-        <p class="ij-count">${t.key_players_out ? `<strong>主力缺陣 ${t.key_players_out} 人</strong>，` : ''}${players.length} 筆申報</p>
+        <p class="ij-count">${t.report_pending ? '<strong>這場還沒申報</strong>' : `${t.key_players_out ? `<strong>主力缺陣 ${t.key_players_out} 人</strong>，` : ''}共 ${players.length} 人`}</p>
       </div>
+      ${t.report_pending ? '<p class="p-note ij-pending">下面是上一次申報的狀態，這場可能不同。</p>' : ''}
       <div class="p-scroll" data-scroll-label="${esc(name)}傷病名單">
         <table class="p-table ij-table"><colgroup><col class="ij-c-player"><col class="ij-c-pos"><col class="ij-c-st"><col><col class="ij-c-time"></colgroup>
           <caption class="sr-only">${esc(name)}傷病名單，依狀態由重到輕</caption>
-          <thead><tr><th scope="col">球員</th><th scope="col">位置</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col">申報時間</th></tr></thead>
+          <thead><tr><th scope="col">球員</th><th scope="col">位置</th><th scope="col">狀態</th><th scope="col">原因</th><th scope="col">狀態更新</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
@@ -65,12 +66,12 @@
       const d = await NBA.get(`/api/injuries/today?date=${encodeURIComponent(date)}`);
       if (my !== seq) return;
       const teams = d.teams || [];
-      const h = NBA.injuriesHeadline(teams, dayWord(date));
+      const h = NBA.injuriesHeadline(teams, dayWord(date), d.total_games);
       headline.textContent = h.text;
       summary.textContent = h.lede;
       NBA.announce(`${h.text}。`);
       root.innerHTML = teams.length ? teams.map(teamSection).join('')
-        : `<div class="p-section"><p class="p-body">${esc(date)}（台灣時間）沒有任何球隊的傷病申報。賽程較少或官方還沒發布時會這樣，可以晚點再看。</p></div>`;
+        : d.total_games === 0 ? '' : `<div class="p-section"><p class="p-body">${esc(date)}（台灣時間）出賽的球隊都沒有傷病申報。官方還沒發布時也會這樣，可以晚點再看。</p></div>`;
     } catch (e) {
       if (my !== seq) return;
       headline.textContent = '傷病申報沒有載入';

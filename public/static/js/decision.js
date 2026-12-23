@@ -333,7 +333,7 @@
   function absenceNotes(g) {
     const list = g.key_absence_players || [];
     if (!list.length) return g.key_absences ? [`這場有 ${g.key_absences} 位主力缺陣，詳見傷病頁`] : [];
-    return list.map((p) => `${short(p.team_abbr)}主力 ${p.name || '未具名球員'} ${NBA.INJURY_STATUS_ZH[p.status] || p.status}`);
+    return list.map((p) => `${short(p.team_abbr)}主力 ${p.name || '未具名球員'} ${NBA.INJURY_STATUS_ZH[p.status] || p.status}${p.report_pending ? '（上一次申報的狀態，這場還沒申報）' : ''}`);
   }
 
   function detail(o, g, d) {

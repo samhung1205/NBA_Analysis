@@ -1188,6 +1188,7 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .ij-game { flex: 1 1 auto; margin: 0; font-size: 16px; }
 .ij-game a { display: inline-flex; align-items: center; min-height: 44px; margin-left: 16px; font-weight: 700; }
 .ij-count { margin: 0; font-size: 16px; color: var(--muted); }
+.ij-pending { margin: 0; }
 .ij-count strong { color: var(--ink); font-weight: 900; }
 .ij-table { min-width: 620px; table-layout: fixed; }
 .ij-table tbody > tr > * { vertical-align: baseline; }
