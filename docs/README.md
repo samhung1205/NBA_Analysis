@@ -37,7 +37,7 @@
 | [total-bias-2026-12-23.md](total-bias-2026-12-23.md) | 總分偏高診斷：非固定偏差，國際盤整季也偏高；不扣分修正 |
 | [player-total-2026-12-23.md](player-total-2026-12-23.md) | 球員實力用於總分 `player-total-v1`：離線評測有改善 |
 | [player-total-shadow-design-2026-12-23.md](player-total-shadow-design-2026-12-23.md) | 總分並行預測 `player-total-shadow-v1`：規格、判定與檢查；已部署，第一次訓練成功 |
-| [game-verdict-2026-12-25.md](game-verdict-2026-12-25.md) | 每場清楚結論：寫法、把握程度的歷史命中率與比分誤差；本機完成，尚未部署 |
+| [game-verdict-2026-12-25.md](game-verdict-2026-12-25.md) | 每場清楚結論：寫法、把握程度的歷史命中率與比分誤差；已部署 |
 | [ui-status-fixes-2026-10-28.md](ui-status-fixes-2026-10-28.md) | 傷病長姓名排版、六筆狀態提示診斷與分類修正、免 HAR 匯入可行性評估 |
 | [injury-reason-parsing-2026-12-21.md](injury-reason-parsing-2026-12-21.md) | 傷病原因混入相鄰球員：原因、修正、影響範圍與既有資料更正清單 |
 | [../AGENTS.md](../AGENTS.md) | 跨模型共用的專案工作規則 |
