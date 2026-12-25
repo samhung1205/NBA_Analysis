@@ -32,6 +32,7 @@
 | [venue-travel-2026-12-22.md](venue-travel-2026-12-22.md) | 旅行與各隊主場 `venue-travel-v1`：事前規則與離線評測；兩項都無改善，不加入模型 |
 | [motivation-2026-12-22.md](motivation-2026-12-22.md) | 動機 `motivation-v1`：開季定位與下半季形勢的事前規則與離線評測；兩項都未達標，不加入模型 |
 | [season-start-2026-12-23.md](season-start-2026-12-23.md) | 季初與換隊 `season-start-v1`：重新分配權重、開季前預期、換隊三項的事前規則與離線評測；都未達標，不加入模型 |
+| [player-pairing-2026-12-25.md](player-pairing-2026-12-25.md) | 球員搭配 `player-pairing-v1`：兩人搭配與熟悉度的事前規則與離線驗證；無改善，不加入模型 |
 | [roster-asof-design-2026-12-23.md](roster-asof-design-2026-12-23.md) | 賽前名單接入預測：影響量測與當時的設計 |
 | [roster-asof-2026-12-23.md](roster-asof-2026-12-23.md) | 賽前名單回測 `roster-asof-v1`：以官方異動日期修正球員歸屬；未通過驗證門檻，不接入 |
 | [total-bias-2026-12-23.md](total-bias-2026-12-23.md) | 總分偏高診斷：非固定偏差，國際盤整季也偏高；不扣分修正 |
