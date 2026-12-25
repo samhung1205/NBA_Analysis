@@ -52,7 +52,7 @@ test('看好客隊時回傳客隊與 1 − 主勝率；沒有任何來源回傳 
 })
 
 console.log('\n▌把握分類邊界（SPEC §5.4）')
-test('0.65 剛好是有把握、0.55 剛好是略偏一邊，以下為五五波', () => {
+test('0.65 剛好是有把握、0.55 剛好是略看好，以下為五五波', () => {
   assert.equal(NBA.confidenceCategory(0.65), 'sure')
   assert.equal(NBA.confidenceCategory(0.6499999), 'lean')
   assert.equal(NBA.confidenceCategory(0.55), 'lean')
@@ -112,15 +112,41 @@ test('過線圖：整數盤（push_prob > 0）不畫圖，改寫退款機率', (
 })
 
 console.log('\n▌結論句順序（SPEC §5.5）')
-test('1 沒有預測 → 2 沒盤口五五波 → 3 沒盤口 → 4 有過線 → 5 沒有過線', () => {
+const scored = (hwp, home, away, o = {}) => {
+  const g = game({ hwp, ...o })
+  g.prediction.half1 = { home: home - 50, away: away - 50 }; g.prediction.half2 = { home: 50, away: 50 }
+  return g
+}
+test('每場結論：看好哪隊、約贏幾分、把握程度；門檻剛好 65%、55% 時算較高一級', () => {
   assert.equal(NBA.gameHeadline(game({ pred: false })), '還沒有模型預測。')
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.52 })), '幾乎五五波，模型只略偏騎士。')
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.70 })), '模型看好騎士，勝率 70.0%。')
-  const cross = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
-  // 勝率不到 55% 時首頁也先說五五波，和單場頁一致（REVIEW-0-7 B7）
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.52, markets: cross })), '幾乎五五波，模型過線的是上半場大小 小\u00A0115.5。')
-  const none = [market('ml', [outcome('home', { model_prob: 0.66, ev_per_unit: -0.07 }), outcome('away', { model_prob: 0.34 })])]
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.3, markets: none })), '模型看好騎士，但台彩賠率下沒有模型過線的選項。')
+  assert.equal(NBA.verdict(game({ pred: false })), null)
+  assert.equal(NBA.gameHeadline(scored(0.65, 112.4, 105.2)), '有把握看好騎士，約贏 7 分。')
+  assert.equal(NBA.gameHeadline(scored(0.4, 105, 109)), '略看好馬刺，約贏 4 分。')
+  assert.equal(NBA.gameHeadline(scored(0.55, 108, 105)), '略看好騎士，約贏 3 分。')
+  assert.equal(NBA.gameHeadline(scored(0.549, 108, 105)), '五五波，略偏騎士。')
+  deq({ ...NBA.verdict(scored(0.65, 112.4, 105.2)) }, { grade: 'sure', team: '騎士', margin: 7, total: 217, short: '有把握，約贏 7 分', text: '有把握看好騎士，約贏 7 分' })
+})
+test('分差等於畫面上兩個整數相減；比分相同或站在另一隊時不寫贏幾分', () => {
+  assert.equal(NBA.verdict(scored(0.7, 110.5, 105.4)).margin, 111 - 105)
+  assert.equal(NBA.verdict(scored(0.6, 110.2, 110.4)).text, '略看好騎士，比分接近')
+  assert.equal(NBA.verdict(scored(0.6, 108, 110)).margin, null)
+})
+test('台彩過線不寫進結論，另外一句放在比較表上方', () => {
+  const one = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
+  const g = scored(0.7, 112, 105, { markets: one })
+  assert.equal(NBA.gameHeadline(g), '有把握看好騎士，約贏 7 分。')
+  assert.equal(NBA.crossingText(g), '模型過線的只有上半場大小 小\u00A0115.5。')
+  const two = [...one, market('spread', [outcome('home', { display_line: 4.5, ev_per_unit: 0.01 }), outcome('away', { display_line: -4.5 })])]
+  assert.equal(NBA.crossingText(game({ markets: two })), '模型過線的是上半場大小 小\u00A0115.5 等 2 個。')
+  assert.equal(NBA.crossingText(game({ markets: [market('ml', [outcome('home', { ev_per_unit: -0.07 }), outcome('away')])] })), '台彩賠率下沒有模型過線的選項。')
+  assert.equal(NBA.crossingText(game()), '')
+})
+test('歷史回測只引用同一個模型版本，並寫出比分的誤差', () => {
+  const g = scored(0.7, 112, 105)
+  g.prediction.model_version = 'ml-v2.0'
+  assert.equal(NBA.historyText(g), '歷史回測 4 季，勝率 65% 以上的預測有 2,666 場，猜對 76%。比分只是估計：約一半的比賽，分差和預測相差超過 9 分，總分超過 13 分。')
+  g.prediction.model_version = 'ml-v3.0'; assert.equal(NBA.historyText(g), '')
+  assert.equal(NBA.historyText(game({ pred: false })), '')
 })
 test('預測沒有盤口時，即使五五波也先檢查「沒有預測」', () => {
   assert.equal(NBA.gameHeadline(game({ pred: false, markets: [] })), '還沒有模型預測。')
@@ -210,26 +236,16 @@ test('模型近況說法：命中率不到一半、Wilson 下限 ≤ 50%、其�
 })
 
 console.log('\n▌單場對戰（SPEC §6）')
-test('單場大標依序：已開賽或結束 → 沒預測 → 沒台彩定價 → 只有一個過線 → 多個過線 → 沒過線', () => {
+test('單場大標：已開賽或結束先講比分；未開賽第一行講結論，第二行講勝率與總分', () => {
   assert.equal(NBA.matchupHeadline(game({ pred: false })).line1, '還沒有模型預測')
   const finNoPred = { ...game({ pred: false, status: 'final' }), score: { home: 112, away: 105 } }
   assert.equal(NBA.matchupHeadline(finNoPred).text, '騎士贏 7 分，這場沒有模型預測')
   const fin = { ...game({ hwp: 0.3, status: 'final' }), score: { home: 101, away: 110 } }
-  deq({ ...NBA.matchupHeadline(fin) }, { line1: '馬刺贏 9 分', pre: '模型賽前看好馬刺，猜對', mark: '', post: '', text: '馬刺贏 9 分，模型賽前看好馬刺，猜對' })
-  assert.equal(NBA.matchupHeadline(game({ hwp: 0.7 })).text, '模型看好騎士，台彩還沒開盤')
+  deq({ ...NBA.matchupHeadline(fin) }, { line1: '馬刺贏 9 分', line2: '模型賽前看好馬刺，猜對', text: '馬刺贏 9 分，模型賽前看好馬刺，猜對' })
+  assert.equal(NBA.matchupHeadline(scored(0.7, 112, 105)).text, '有把握看好騎士，約贏 7 分，勝率 70.0%，預估總分 217')
   // 勝率看好馬刺、預測比分卻是騎士領先：以勝率為準，大標不寫分差（phase-8 SPEC §8.2）
-  assert.equal(NBA.matchupHeadline(game({ hwp: 0.3 })).text, '模型看好馬刺，台彩還沒開盤')
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.3 })), '模型看好馬刺，勝率 70.0%。')
-  assert.equal(NBA.matchupHeadline(game({ hwp: 0.3, twsport: { ml: { home_odds: 1.8 } } })).pre, '台彩盤口還沒定價')
-  assert.equal(NBA.matchupHeadline(game({ hwp: 0.52 })).line1, '幾乎五五波，模型只略偏騎士')
-  const one = [market('ml', [outcome('home'), outcome('away')]), market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
-  const h1 = NBA.matchupHeadline(game({ hwp: 0.3, markets: one }))
-  deq([h1.pre, h1.mark, h1.post], ['模型過線的只有', '上半場大小 小\u00A0115.5', ''])
-  const two = [...one, market('spread', [outcome('home', { display_line: 4.5, ev_per_unit: 0.01 }), outcome('away', { display_line: -4.5 })])]
-  const h2 = NBA.matchupHeadline(game({ hwp: 0.3, markets: two }))
-  deq([h2.pre, h2.mark, h2.post], ['模型過線的是', '上半場大小 小\u00A0115.5', ' 等 2 個'])
-  const none = [market('ml', [outcome('home', { edge_vs_fair: 0.03, ev_per_unit: -0.01 }), outcome('away')])]
-  assert.equal(NBA.matchupHeadline(game({ hwp: 0.3, markets: none })).pre, '但台彩賠率下沒有模型過線的選項')
+  assert.equal(NBA.matchupHeadline(scored(0.4, 108, 105)).line1, '略看好馬刺，比分接近')
+  assert.equal(NBA.matchupHeadline(game({ hwp: 0.52 })).line1, '五五波，略偏騎士')
 })
 test('因素依絕對值取前 8 項；負值有利客隊、正值有利主隊；說明句計數正確', () => {
   const contributions = [0.05, -0.28, -0.23, 0.2, -0.2, -0.19, -0.18, -0.17, -0.13, 0.01, -0.3]
@@ -518,13 +534,11 @@ test('A3 比較表窄版：第一欄有 玩法／選項／賠率與損益兩平 
   const cells = html.match(/<td class="[^"]*"/g)
   deq(cells.map((c) => c.includes('x-c-wide')), [true, true, true, false, true, false])
 })
-test('B7 首頁結論句：勝率不到 55% 時，有沒有過線都先說五五波', () => {
+test('B7 首頁結論句：勝率不到 55% 時，有沒有過線都說五五波', () => {
   const none = [market('total', [outcome('over', { display_line: 224.5 }), outcome('under', { display_line: 224.5 })])]
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.505, markets: none })), '幾乎五五波，台彩賠率下沒有模型過線的選項。')
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.6, markets: none })), '模型看好騎士，但台彩賠率下沒有模型過線的選項。')
-  const two = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })]),
-    market('total', [outcome('over', { display_line: 224.5, ev_per_unit: 0.02 }), outcome('under', { display_line: 224.5 })])]
-  assert.equal(NBA.gameHeadline(game({ hwp: 0.495, markets: two })), '幾乎五五波，模型過線的是上半場大小 小 115.5 等 2 個。')
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.505, markets: none })), '五五波，略偏騎士。')
+  const cross = [market('total', [outcome('over', { display_line: 224.5, ev_per_unit: 0.02 }), outcome('under', { display_line: 224.5 })])]
+  assert.equal(NBA.gameHeadline(game({ hwp: 0.495, markets: cross })), '五五波，略偏馬刺。')
 })
 test('B8 部分資料來源異常：列出 error、blocked、stale、not_configured 的元件，含頁尾四項以外的來源', () => {
   const comp = (key, status, label = key) => ({ key, status, label })
@@ -566,11 +580,11 @@ test('實際比分看分數，不看勝率', () => {
   assert.equal(NBA.scoreLead({ home: 101, away: 110 }, { side: 'home' }, true), 'away')
   assert.equal(NBA.scoreLead({ home: 100, away: 100 }, { side: 'home' }, true), 'both')
 })
-test('預測分差留在「完整資料」，一位小數；單場大標只有一個過線時不寫分差', () => {
+test('預測分差留在「完整資料」，一位小數；單場大標用整數比分相減', () => {
   assert.equal(NBA.marginText(game()), '預測分差：騎士多 4.1 分。')
   assert.equal(NBA.marginText(game({ pred: false })), '')
   const one = [market('h1_total', [outcome('over', { display_line: 115.5 }), outcome('under', { display_line: 115.5, ev_per_unit: 0.065 })])]
-  assert.equal(NBA.matchupHeadline(game({ hwp: 0.7, markets: one })).text, '模型看好騎士，模型過線的只有上半場大小 小\u00A0115.5')
+  assert.equal(NBA.matchupHeadline(game({ hwp: 0.7, markets: one })).text, '有把握看好騎士，約贏 5 分，勝率 70.0%，預估總分 219')
 })
 
 console.log('\n▌警示標籤與紅色（phase-8 SPEC §8.1）')

@@ -578,24 +578,54 @@ const NBA = {
     const d = Number((sc.home - sc.away).toFixed(1));
     return d === 0 ? '預測分差：兩隊相同。' : `預測分差：${this.teamShort(game[d > 0 ? 'home' : 'away'])}多 ${Math.abs(d).toFixed(1)} 分。`;
   },
-  /** 單場結論句（SPEC §5.5，依序套用第一個符合的） */
+  /**
+   * 歷史回測中各把握程度實際猜對幾場，以及比分通常差多少（分）。
+   * 由 pipeline/core/jobs/confidence_history.py 產生；只供顯示，模型版本不同時不引用。
+   * marginMiss／totalMiss：約一半的比賽，實際分差／總分和預測相差超過這個分數。
+   */
+  PICK_HISTORY: {
+    'ml-v2.0': { seasons: 4, marginMiss: 9, totalMiss: 13,
+      bins: { sure: { n: 2666, hits: 2020 }, lean: { n: 1666, hits: 1012 }, even: { n: 926, hits: 482 } } },
+  },
+  /**
+   * 每場結論：看好哪一隊、大約贏幾分、把握程度。沒有預測回傳 null。
+   * 分差用畫面上的整數比分相減；比分沒有站在看好的那一邊（或相同）時 margin 是 null，不寫贏幾分。
+   */
+  verdict(game) {
+    const fav = this.favorite(game);
+    if (!fav) return null;
+    const grade = this.confidenceCategory(fav.prob);
+    const team = this.teamShort(fav.team);
+    const sc = this.predictedScore(game);
+    const [h, a] = sc ? [this.wholeScore(sc.home), this.wholeScore(sc.away)] : [null, null];
+    const d = sc ? (fav.side === 'home' ? h - a : a - h) : 0;
+    const margin = d > 0 ? d : null;
+    const by = grade === 'even' ? '' : margin ? `，約贏 ${margin} 分` : sc ? '，比分接近' : '';
+    const text = grade === 'even' ? `五五波，略偏${team}` : `${grade === 'sure' ? '有把握看好' : '略看好'}${team}${by}`;
+    return { grade, team, margin, total: sc ? h + a : null, short: `${this.CONFIDENCE_ZH[grade]}${by}`, text };
+  },
+  /** 這種把握過去猜對多少、比分通常差多少；沒有這個模型版本的歷史就回傳空字串 */
+  historyText(game) {
+    const fav = this.favorite(game);
+    const hist = fav && this.PICK_HISTORY[game?.prediction?.model_version];
+    if (!hist) return '';
+    const key = this.confidenceCategory(fav.prob);
+    const b = hist.bins[key];
+    return `歷史回測 ${hist.seasons} 季，${this.confidenceRange(key)}的預測有 ${b.n.toLocaleString('en-US')} 場，猜對 ${this.pct(b.hits / b.n, 0)}。`
+      + `比分只是估計：約一半的比賽，分差和預測相差超過 ${hist.marginMiss} 分，總分超過 ${hist.totalMiss} 分。`;
+  },
+  /** 台彩過線的一句話，放在比較表上方；沒有台彩定價回傳空字串 */
+  crossingText(game) {
+    if (!this.hasTwPricing(game)) return '';
+    const crossing = this.marketRows(game, { includeH1Ml: true }).filter((r) => this.isCrossing(r.outcome));
+    if (!crossing.length) return '台彩賠率下沒有模型過線的選項。';
+    return crossing.length === 1 ? `模型過線的只有${crossing[0].option}。` : `模型過線的是${crossing[0].option} 等 ${crossing.length} 個。`;
+  },
+  /** 單場結論句（SPEC §5.5）：只講預測；台彩過線另外寫在比較表上方 */
   gameHeadline(game) {
     if (game.status !== 'scheduled') return `${this.matchupHeadline(game).text}。`;
-    const fav = this.favorite(game);
-    if (!fav) return '還沒有模型預測。';
-    const team = this.teamShort(fav.team);
-    if (!this.hasTwPricing(game)) {
-      if (this.confidenceCategory(fav.prob) === 'even') return `幾乎五五波，模型只略偏${team}。`;
-      return `模型看好${team}，勝率 ${this.pct(fav.prob)}。`;
-    }
-    // 勝率不到 PROB_LEAN 時，跟單場頁一樣先說五五波，不寫「模型看好」
-    const even = this.confidenceCategory(fav.prob) === 'even';
-    const crossing = this.marketRows(game, { includeH1Ml: true }).filter((r) => this.isCrossing(r.outcome));
-    if (crossing.length) {
-      const which = `模型過線的是${crossing[0].option}${crossing.length > 1 ? ` 等 ${crossing.length} 個` : ''}。`;
-      return even ? `幾乎五五波，${which}` : `模型看好${team}，${which}`;
-    }
-    return even ? '幾乎五五波，台彩賠率下沒有模型過線的選項。' : `模型看好${team}，但台彩賠率下沒有模型過線的選項。`;
+    const v = this.verdict(game);
+    return v ? `${v.text}。` : '還沒有模型預測。';
   },
   /** 已結束的比賽，賽前看好的一邊有沒有贏：'hit' / 'miss'；還沒結束、沒有預測或沒有比分回傳 null */
   pickResult(game) {
@@ -697,12 +727,11 @@ const NBA = {
 
   /* ---------------- 單場對戰（SPEC §6）：只整理 API 已有的值 ---------------- */
   /**
-   * 單場結論大標，兩行：{ line1, pre, red, post }；mark 是模型過線的選項（呈現時加粗，不用紅色）。
-   * 順序同 gameHeadline：沒預測 → 已開賽 → 沒台彩定價 → 有模型過線 → 沒過線。
+   * 單場結論大標，兩行：第一行是看好哪隊、大約贏幾分，第二行是勝率與預估總分；已開賽先講比分。
    */
   matchupHeadline(game) {
     const fav = this.favorite(game);
-    const out = (line1, pre = '', mark = '', post = '') => ({ line1, pre, mark, post, text: line1 + (pre || mark || post ? `，${pre}${mark}${post}` : '') });
+    const out = (line1, line2 = '') => ({ line1, line2, text: line1 + (line2 ? `，${line2}` : '') });
     const team = fav ? this.teamShort(fav.team) : null;
     const pick = team ? `模型賽前看好${team}` : '這場沒有模型預測';
     if (game.status === 'postponed') return out('比賽延賽', team ? `模型原本看好${team}` : '');
@@ -716,17 +745,8 @@ const NBA = {
       return out(`${this.teamShort(game[w])}贏 ${d} 分`, `${pick}${result}`);
     }
     if (!fav) return out('還沒有模型預測');
-    let line1;
-    if (this.confidenceCategory(fav.prob) === 'even') line1 = `幾乎五五波，模型只略偏${team}`;
-    else line1 = `模型看好${team}`;
-    if (!this.hasTwPricing(game)) {
-      const anyRaw = Object.values(game?.odds?.twsport || {}).some((v) => v);
-      return out(line1, anyRaw ? '台彩盤口還沒定價' : '台彩還沒開盤');
-    }
-    const crossing = this.marketRows(game, { includeH1Ml: true }).filter((r) => this.isCrossing(r.outcome));
-    if (crossing.length === 1) return out(line1, '模型過線的只有', crossing[0].option);
-    if (crossing.length > 1) return out(line1, '模型過線的是', crossing[0].option, ` 等 ${crossing.length} 個`);
-    return out(line1, '但台彩賠率下沒有模型過線的選項');
+    const v = this.verdict(game);
+    return out(v.text, `勝率 ${this.pct(fav.prob)}${v.total ? `，預估總分 ${v.total}` : ''}`);
   },
   /** 為什麼看好：contributions 依絕對值排序取前 k 項（正值 = 有利主隊） */
   topContributions(features, k = 8) {
@@ -1029,7 +1049,7 @@ const NBA = {
     return { kind: v, text: `近 ${n} 場，模型猜對 ${(Number(wl.accuracy) * 100).toFixed(1)}%` };
   },
   /* ---------------- 把握度實際命中率（Python 物化的 confidence_bins，這裡只顯示） ---------------- */
-  CONFIDENCE_ZH: { sure: '有把握', lean: '略偏一邊', even: '五五波' },
+  CONFIDENCE_ZH: { sure: '有把握', lean: '略看好', even: '五五波' },
   HIT_KEY: 'nba.hitRates.v1',
   confidenceRange(key) {
     const [hi, lo] = [Math.round(this.PROB_SURE * 100), Math.round(this.PROB_LEAN * 100)];

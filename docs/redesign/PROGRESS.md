@@ -750,3 +750,7 @@
   - **處理**：2026-12-23 經使用者同意，在 Cloudflare 關閉 `webapp` 正式分支的自動部署（Settings → Build → Branch control），重新載入後確認為 Disabled。推送 `main` 不再更新網站，一律用 `npm run deploy:prod`；預覽分支的自動部署沒有更動，會遇到同一個錯誤。
 - 線上 `/api/injuries/today`：12/23 有 6 隊、19 名主力缺陣；12/24 有 30 隊、32 名，另 6 隊標還沒申報；每隊都有對手。線上靜態檔和本機打包相同，`run_production_check --post-deploy` FAIL 0、WARN 3（本機環境變數）。
 - 未驗證：正式站登入後的決策中心與單場頁（單場 API 需要登入）。
+
+## 每場清楚結論（2026-12-25，本機完成，尚未部署）
+
+首頁收合列與單場頁大標改成先講看好哪隊、約贏幾分與把握程度，台彩過線留在比較表。寫法、歷史依據與檢查見 [game-verdict-2026-12-25.md](../game-verdict-2026-12-25.md)。

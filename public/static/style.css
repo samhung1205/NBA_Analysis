@@ -473,6 +473,11 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
 .gr-fav { display: grid; grid-template-columns: 62px auto; justify-content: start; align-items: baseline; gap: 10px; font-size: 16px; white-space: nowrap; }
 .gr-fav > .gr-muted { grid-column: 1 / -1; }
 .gr-fav .p-num { font-size: 20px; font-weight: 700; }
+/* 把握程度與預估分差：收合時就看得到結論 */
+.gr-say { grid-column: 1 / -1; margin-top: -8px; font-size: 14px; line-height: 1.3; color: var(--muted); }
+.gr-say > span { display: inline-block; white-space: nowrap; }
+.gr-say.is-sure { color: var(--ink); font-weight: 700; }
+.x-say { margin: 0 0 8px; }
 /* 過線選項與箭頭共用最後一欄，靠右並固定離箭頭 16px；290px 放得下最長的選項（上半場讓分 塞爾提克 −10.5） */
 .gr-pick { grid-column: 5; grid-row: 1; padding-right: 36px; text-align: right; font-size: 14px; }
 .gr-hd .gr-pick { font-size: 14px; }
@@ -571,6 +576,9 @@ button.gr-row:hover, .gr-head:hover { background: var(--selected); }
   .gr-row > .gr-time, .gr-row > .gr-chev { align-self: start; margin-top: 5px; }
   .gr-row > .gr-fav { display: flex; min-width: 0; flex-direction: column; align-items: flex-end; gap: 0; line-height: 1.3; }
   .gr-row > .gr-pick { padding-left: 0; }
+  /* 隊名與比分只佔需要的寬度，結論放不下時在逗號後換行，不蓋到比分 */
+  .gr-row { grid-template-columns: 48px max-content minmax(0, 1fr) 20px; }
+  .gr-say { margin-top: 0; text-align: right; white-space: normal; }
   .gr-teams > .gr-kind { display: none; }
   .gr-kind-n { display: inline-block; margin-right: 12px; color: var(--muted); }
   .gr-row > .gr-kind-t { display: block; grid-column: 1; grid-row: 1; align-self: end; margin-bottom: 6px; font-size: 14px; line-height: 1.3; color: var(--muted); }

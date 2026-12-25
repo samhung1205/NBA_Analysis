@@ -19,7 +19,7 @@
 
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const CATS = [
-    ['all', '全部'], ['cross', '模型過線'], ['sure', '有把握'], ['lean', '略偏一邊'], ['even', '五五波'],
+    ['all', '全部'], ['cross', '模型過線'], ['sure', '有把握'], ['lean', '略看好'], ['even', '五五波'],
   ];
   const SORTS = [['time', '時間'], ['conf', '把握高低']];
   const AUTO_OPEN_MAX = 3;
@@ -39,9 +39,12 @@
   };
 
   const pctFmt = (v) => NBA.pct(v);
+  /** 圖例引用的歷史回測；數字與單場頁相同 */
+  const history = NBA.PICK_HISTORY['ml-v2.0'];
+  const historyWord = (k) => `歷史回測約猜對 ${NBA.pct(history.bins[k].hits / history.bins[k].n, 0)}`;
   const legend = () => {
     if (!legendEl) return;
-    legendEl.innerHTML = `有把握是勝率 ${Math.round(NBA.PROB_SURE * 100)}% 以上，五五波是不到 ${Math.round(NBA.PROB_LEAN * 100)}%。`
+    legendEl.innerHTML = `有把握是勝率 ${Math.round(NBA.PROB_SURE * 100)}% 以上，${historyWord('sure')}；五五波是不到 ${Math.round(NBA.PROB_LEAN * 100)}%，${historyWord('even')}。比分只是估計，約一半的比賽分差會差 ${history.marginMiss} 分以上。`
       + `${state.narrow ? '點一場展開比較。' : `${AUTO_OPEN_MAX} 場以內自動展開，超過就先收合。`}`
       + '猜對、猜錯是拿賽前看好的一邊和賽果比。模型過線是指模型機率高過台彩賠率的損益兩平點，不是下注建議；'
       + `能不能下、能下多少只看<a href="/decision${state.date ? `?date=${encodeURIComponent(state.date)}` : ''}">決策中心</a>。`;
@@ -194,6 +197,12 @@
       note: pred ? `賽前預測 <span class="p-num">${NBA.wholeScore(pred.away)}:${NBA.wholeScore(pred.home)}</span>` : '' };
   }
 
+  /** 收合列的把握程度與預估分差；已開賽只留賽前的把握，比分欄已經是實際比分 */
+  function sayText(g) {
+    const v = NBA.verdict(g);
+    return g.status === 'scheduled' ? v.short : `賽前${NBA.CONFIDENCE_ZH[v.grade]}`;
+  }
+
   function collapsedRow(g, showTime) {
     const fav = NBA.favorite(g);
     const pred = NBA.predictedScore(g);
@@ -223,7 +232,7 @@
           ${kind.word ? `<span class="gr-kind">${[kind.word, kind.note].filter(Boolean).join('，')}</span>` : ''}
         </span>
         <span class="gr-lean" aria-hidden="true"><span class="gr-lean-axis"></span>${bar}</span>
-        <span class="gr-fav">${fav ? `<span>${esc(NBA.teamShort(fav.team))}</span> <span class="p-num">${pctFmt(fav.prob)}</span>` : `<span class="gr-muted">${g.status === 'scheduled' ? '還沒有預測' : '沒有賽前預測'}</span>`}</span>
+        <span class="gr-fav">${fav ? `<span>${esc(NBA.teamShort(fav.team))}</span> <span class="p-num">${pctFmt(fav.prob)}</span><span class="gr-say${NBA.verdict(g).grade === 'sure' ? ' is-sure' : ''}">${sayText(g).split('，').map((x, i, all) => `<span>${esc(x)}${i < all.length - 1 ? '，' : ''}</span>`).join('')}</span>` : `<span class="gr-muted">${g.status === 'scheduled' ? '還沒有預測' : '沒有賽前預測'}</span>`}</span>
         <span class="gr-pick">${kind.note ? `<span class="gr-kind-n">${kind.note}</span>` : ''}${pickCell(g)}</span>
         ${chevron(false)}
       </button>`;

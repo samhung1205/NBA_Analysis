@@ -41,10 +41,9 @@
 
   function headline(g) {
     const h = NBA.matchupHeadline(g);
-    const rest = h.pre || h.mark || h.post
-      ? `，<br>${esc(h.pre)}${esc(h.mark)}${esc(h.post)}`
-      : '';
-    return `<h1 class="p-h1 gd-h1">${esc(h.line1)}${rest}</h1>`;
+    // 手機上只在逗號後換行，不把「預估總分 225」拆成兩行
+    const parts = (s) => s.split('，').map((x, i, all) => `<span class="gp-h-part">${esc(x)}${i < all.length - 1 ? '，' : ''}</span>`).join('');
+    return `<h1 class="p-h1 gd-h1">${parts(h.line1)}${h.line2 ? `，<br>${parts(h.line2)}` : ''}</h1>`;
   }
 
   /** 大比分：實際比分照原值，預測比分只到整數 */
@@ -81,7 +80,7 @@
           <span>${esc(sideName(g, 'away'))}勝 <span class="p-num">${pct(ap)}</span></span>
           <span>${esc(sideName(g, 'home'))}勝 <span class="p-num">${pct(fav.homeProb)}</span></span>
         </div>
-        <p class="p-note gd-hit">${esc(NBA.hitRateText(fav.prob, NBA.readHitRates()))}<a href="/performance">模型說的勝率準不準</a></p>
+        <p class="p-note gd-hit">${esc(NBA.historyText(g))}${esc(NBA.hitRateText(fav.prob, NBA.readHitRates()))}<a href="/performance">模型說的勝率準不準</a></p>
       </div>`;
     }
     const split = NBA.splitNote(g);
@@ -112,7 +111,7 @@
   function oddsSection(g) {
     const books = NBA.intlBooks(g);
     let body;
-    if (NBA.hasTwPricing(g)) body = NBA.crossTable(g, { includeH1Ml: true });
+    if (NBA.hasTwPricing(g)) body = `<p class="p-body x-say">${esc(NBA.crossingText(g))}</p>${NBA.crossTable(g, { includeH1Ml: true })}`;
     else if (g.status !== 'scheduled') body = `<p class="p-body">比賽開始後，不再跟台彩賠率比較。${NBA.intlPricingArchived(g) ? '' : '完整定價留在頁尾的「完整資料」。'}</p>`;
     else if (Object.values(g.odds?.twsport || {}).some(Boolean)) body = '<p class="p-body">台彩已開盤，但定價還沒算完（每 5 分鐘算一次）。</p>';
     else body = '<p class="p-body">台彩還沒開盤。開盤並完成定價後，這裡會列出 6 種玩法跟模型的比較。這場沒有台彩盤口，也不會用國際盤代替。</p>';
